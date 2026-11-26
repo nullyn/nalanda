@@ -298,8 +298,14 @@ export async function captureInstagram(
 			const post = await context.newPage();
 			try {
 				await instagramStep(post, "read-post", async () => {
+					// A /reel/ address opens the reels feed, which has no caption block;
+					// /p/ shows the same item in the standard post layout.
+					const postPage = `https://www.instagram.com/p/${new URL(url).pathname.split("/").filter(Boolean).at(-1)}/`;
 					await instagramStep(post, "read-post", () =>
-						post.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 }),
+						post.goto(postPage, {
+							waitUntil: "domcontentloaded",
+							timeout: 15000,
+						}),
 					);
 					await post
 						.locator("main time[datetime],article h1")
