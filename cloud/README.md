@@ -138,6 +138,9 @@ configuration, but actual free CPU and usage limits must be tested after deploy.
    authentication. Set a fresh random `MCP_TOKEN` and JSON cookie arrays in
    `X_SESSION_COOKIES` and `INSTAGRAM_SESSION_COOKIES` using Worker secrets.
    Session values must stay out of Git, model prompts and deployment logs.
+   Optionally set `GITHUB_TOKEN` to a fine-grained token with only public
+   repository read access; without it GitHub allows 60 requests per hour and
+   star syncs finish partially.
 6. Check authenticated MCP discovery and unauthorized 401 behavior, then import
    the archive. Test cloud source jobs and usage before depending on the schedule.
 

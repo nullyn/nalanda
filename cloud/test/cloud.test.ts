@@ -426,6 +426,63 @@ test("an oversized README retains prior content and does not block source pagina
 		globalThis.fetch = original;
 	}
 });
+test("GitHub capture sends the read-only token and makes repository facts searchable", async () => {
+	const original = globalThis.fetch;
+	const auth: (string | null)[] = [];
+	globalThis.fetch = (async (input, init) => {
+		auth.push(new Headers(init?.headers).get("Authorization"));
+		return String(input).includes("/starred?")
+			? Response.json([
+					{
+						starred_at: "2026-11-01T00:00:00.000Z",
+						repo: {
+							node_id: "R_facts",
+							full_name: "acme/fast-cli",
+							description: "A fast CLI",
+							topics: ["cli"],
+							html_url: "https://github.com/acme/fast-cli",
+							pushed_at: "2026-11-20T00:00:00.000Z",
+							created_at: "2026-01-01T00:00:00.000Z",
+							language: "Rust",
+							license: { spdx_id: "MIT", name: "MIT License" },
+							homepage: "https://fast-cli.dev",
+							stargazers_count: 1234,
+							forks_count: 56,
+							open_issues_count: 7,
+							archived: true,
+							fork: false,
+							owner: { type: "Organization" },
+						},
+					},
+				])
+			: new Response("# fast-cli");
+	}) as typeof fetch;
+	try {
+		const captured = await captureGithub(
+			{ ...env, GITHUB_ACCOUNT: "alice", GITHUB_TOKEN: "test-token" },
+			{},
+		);
+		assert.deepEqual(auth, ["Bearer test-token", "Bearer test-token"]);
+		const [doc] = captured.documents;
+		const metadata = doc.metadata ?? {};
+		for (const fact of [
+			"Language: Rust",
+			"License: MIT",
+			"Owner: Organization",
+			"Homepage: https://fast-cli.dev",
+			"Archived repository",
+		])
+			assert.ok(doc.text.includes(fact), fact);
+		assert.doesNotMatch(doc.text, /1234/);
+		assert.equal(doc.text.slice(metadata.readmeStart as number), "# fast-cli");
+		assert.equal(metadata.stars, 1234);
+		assert.equal(metadata.forks, 56);
+		assert.equal(metadata.openIssues, 7);
+		assert.equal(metadata.license, "MIT");
+	} finally {
+		globalThis.fetch = original;
+	}
+});
 test("an older migration cannot replace fresher captured content", async () => {
 	const fresh = document("fresh-content", "Current repository README");
 	await storeDocument(env, fresh);

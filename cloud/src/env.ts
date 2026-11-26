@@ -11,5 +11,6 @@ export interface Env {
 	INSTAGRAM_ACCOUNT: string;
 	INSTAGRAM_COLLECTION: string;
 	GITHUB_ACCOUNT: string;
+	GITHUB_TOKEN?: string;
 	MAX_BROWSER_LAUNCHES_PER_DAY: string;
 }

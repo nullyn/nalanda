@@ -436,7 +436,11 @@ export async function captureInstagram(
 		};
 	});
 }
-async function githubFetch(path: string, operation: "stars" | "readme") {
+async function githubFetch(
+	env: Env,
+	path: string,
+	operation: "stars" | "readme",
+) {
 	let response: Response;
 	try {
 		response = await fetch(`https://api.github.com/${path}`, {
@@ -446,6 +450,10 @@ async function githubFetch(path: string, operation: "stars" | "readme") {
 						? "application/vnd.github.star+json"
 						: "application/vnd.github.raw+json",
 				"User-Agent": "Nalanda",
+				// Optional read-only token: 5,000 requests/hour instead of 60.
+				...(env.GITHUB_TOKEN
+					? { Authorization: `Bearer ${env.GITHUB_TOKEN}` }
+					: {}),
 			},
 			signal: AbortSignal.timeout(15000),
 		});
@@ -462,8 +470,8 @@ async function githubFetch(path: string, operation: "stars" | "readme") {
 		throw GithubRequestError.fromResponse(operation, response);
 	return response;
 }
-async function githubJson(path: string) {
-	const response = await githubFetch(path, "stars");
+async function githubJson(env: Env, path: string) {
+	const response = await githubFetch(env, path, "stars");
 	try {
 		return await response.json();
 	} catch {
@@ -505,6 +513,7 @@ export async function captureGithub(
 	const account = handle(env.GITHUB_ACCOUNT);
 	const page = state.page ?? 1;
 	const stars = (await githubJson(
+		env,
 		`users/${account}/starred?per_page=5&page=${page}`,
 	)) as Array<{
 		starred_at: string;
@@ -516,6 +525,15 @@ export async function captureGithub(
 			html_url: string;
 			pushed_at: string;
 			created_at: string;
+			language?: string | null;
+			license?: { spdx_id?: string | null; name?: string | null } | null;
+			homepage?: string | null;
+			stargazers_count?: number;
+			forks_count?: number;
+			open_issues_count?: number;
+			archived?: boolean;
+			fork?: boolean;
+			owner?: { type?: string };
 		};
 	}>;
 	if (!Array.isArray(stars))
@@ -536,6 +554,7 @@ export async function captureGithub(
 		if (!old || old.metadata?.pushedAt !== repo.pushed_at || !readme) {
 			readmeWarning = null;
 			const response = await githubFetch(
+				env,
 				`repos/${repo.full_name}/readme`,
 				"readme",
 			);
@@ -547,9 +566,26 @@ export async function captureGithub(
 			} else readmeWarning = `README unavailable for ${repo.full_name}`;
 		}
 		if (readmeWarning) warnings.push(readmeWarning);
+		const license =
+			repo.license?.spdx_id && repo.license.spdx_id !== "NOASSERTION"
+				? repo.license.spdx_id
+				: (repo.license?.name ?? null);
+		// Stable, searchable facts go in the text; daily-changing counts stay in
+		// metadata so they do not force re-embedding every sync.
+		const details = [
+			repo.language ? `Language: ${repo.language}` : "",
+			license ? `License: ${license}` : "",
+			repo.owner?.type ? `Owner: ${repo.owner.type}` : "",
+			repo.homepage ? `Homepage: ${repo.homepage}` : "",
+			repo.archived ? "Archived repository" : "",
+			repo.fork ? "Fork of another repository" : "",
+		]
+			.filter(Boolean)
+			.join("\n");
 		const prefix = [
 			repo.description,
 			repo.topics?.length ? `Topics: ${repo.topics.join(", ")}` : "",
+			details,
 		]
 			.filter(Boolean)
 			.join("\n\n");
@@ -573,6 +609,15 @@ export async function captureGithub(
 				pushedAt: repo.pushed_at,
 				readmeWarning,
 				topics: repo.topics,
+				language: repo.language ?? null,
+				license,
+				homepage: repo.homepage || null,
+				ownerType: repo.owner?.type ?? null,
+				stars: repo.stargazers_count ?? null,
+				forks: repo.forks_count ?? null,
+				openIssues: repo.open_issues_count ?? null,
+				archived: repo.archived ?? false,
+				fork: repo.fork ?? false,
 			},
 		});
 	}
