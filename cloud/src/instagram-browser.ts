@@ -54,6 +54,10 @@ export async function instagramStep<T>(
 				passwordFields: document.querySelectorAll('input[type="password"]')
 					.length,
 				links: document.querySelectorAll("a[href]").length,
+				navPaths: [...document.querySelectorAll('a[href^="/"]')]
+					.filter((link) => !link.closest("main"))
+					.map((link) => link.getAttribute("href")?.split("?")[0] ?? "")
+					.slice(0, 20),
 			}))
 			.catch(() => undefined);
 		throw new InstagramCaptureError(

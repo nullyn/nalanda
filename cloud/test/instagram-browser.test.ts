@@ -97,6 +97,19 @@ test("current profile-picture navigation verifies the account and rejects a diff
 	}
 });
 
+test("an image-blocked navigation avatar still verifies the account by its link", async () => {
+	const page = await fixture(
+		'<nav><a href="/alice/"><span></span></a></nav><main><a href="/bob/">bob</a></main>',
+	);
+	try {
+		await instagramStep(page, "verify-account", () =>
+			verifyInstagramAccount(page, "alice"),
+		);
+	} finally {
+		await page.close();
+	}
+});
+
 test("UI failure diagnostics count page elements without retaining content", async () => {
 	const page = await fixture(
 		'<a href="/accounts/login/">Log in</a><p>Private caption must not be retained</p>',
@@ -113,6 +126,7 @@ test("UI failure diagnostics count page elements without retaining content", asy
 					loginLinks: 1,
 					passwordFields: 0,
 					links: 1,
+					navPaths: ["/accounts/login/"],
 				});
 				assert.doesNotMatch(
 					JSON.stringify(error.diagnostic()),

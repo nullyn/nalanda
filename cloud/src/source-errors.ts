@@ -74,6 +74,7 @@ export class InstagramCaptureError extends Error {
 			loginLinks: number;
 			passwordFields: number;
 			links: number;
+			navPaths?: string[];
 		},
 	) {
 		super(`Instagram ${stage}: ${reason}`);

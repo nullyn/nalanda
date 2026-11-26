@@ -28,6 +28,18 @@ export async function verifyInstagramAccount(
 ) {
 	// Instagram varies between a Profile label and a profile-picture link.
 	// Ignore links inside main: those can belong to a viewed post's author.
+	// With images blocked the avatar loses its alt text, so match the href too.
+	const ownProfile = page.locator(`a[href="/${username}/" i]`);
+	await ownProfile
+		.first()
+		.waitFor({ state: "attached", timeout: 5_000 })
+		.catch(() => undefined);
+	for (let index = 0; index < (await ownProfile.count()); index += 1) {
+		if (
+			await ownProfile.nth(index).evaluate((element) => !element.closest("main"))
+		)
+			return;
+	}
 	const profileLinks = page.getByRole("link", { name: "Profile", exact: true });
 	await profileLinks
 		.first()
