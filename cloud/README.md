@@ -107,6 +107,13 @@ have yet. For a daily run, point a launchd agent at `scripts/local-daily.sh
 problem is paused until you delete its `x-stopped` or `instagram-stopped` file
 in that directory.
 
+**The database also has a local copy.** For a daily backup, point a second launchd
+agent at `scripts/local-backup.sh` with a `PATH` that has `node` and
+`NALANDA_WRANGLER_CONFIG`, the absolute path to a private Wrangler config that
+binds your D1 database (keep it out of Git). It writes `latest.sqlite` and the 30
+newest dated `.sql.gz` exports to `~/Backups/nalanda`. The full-text index and the
+vectors are left out; both rebuild from the text.
+
 X has refused the Worker's automated browser since 16 December 2026
 (`ERR_HTTP_RESPONSE_CODE_FAILURE`), so the Worker holds no X session and its daily
 schedule skips X.
