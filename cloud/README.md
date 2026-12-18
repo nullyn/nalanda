@@ -117,7 +117,12 @@ NALANDA_MCP_TOKEN_FILE=/absolute/path/to/private-token \
 ```
 
 It works in a separate Chrome window behind your own, stops on a login or
-challenge page, and imports only posts Nalanda does not have yet. The Worker's
+challenge page, and imports only posts Nalanda does not have yet.
+
+For a daily run, point a launchd agent at `scripts/instagram-daily.sh
+<account> <collection-url>` with those two variables, `NALANDA_STATE_DIR` and a
+`PATH` that has `node`. It skips the day if Chrome is closed, and pauses itself
+after a login problem until you delete `instagram-stopped` in that directory. The Worker's
 Instagram adapter is still in the code but unused.
 
 GitHub's cloud adapter reads public stars and READMEs via GitHub's
