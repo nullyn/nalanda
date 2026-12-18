@@ -56,7 +56,7 @@ the endpoint is intended for MCP clients.
 
 Example agent request:
 
-> Use Nalanda to refresh my X bookmarks and GitHub stars. Check each
+> Use Nalanda to refresh my GitHub stars. Check each
 > sync job's status, and report partial scans or expired sessions. Search my saved
 > material for browser automation approaches. Cite the original URLs and preserve
 > the distinction between captured text and inferred summaries.
@@ -79,7 +79,21 @@ job's completion describes fetching; follow `result.importJob` and library pendi
 counts to check ingestion and indexing. This keeps a twenty-post X page within
 D1's free per-invocation query budget.
 
-X captures ordinary authenticated web Bookmarks responses through Playwright.
+**X is refreshed from the owner's own Chrome too.** Since 16 December 2026 X
+has refused the Worker's automated browser (`ERR_HTTP_RESPONSE_CODE_FAILURE`),
+so the daily cloud X job fails. With Chrome signed in to X and the same Apple
+Events setting, run from the `cloud` directory:
+
+```bash
+NALANDA_MCP_URL=https://nalanda.<your-workers-subdomain>.workers.dev/mcp \
+NALANDA_MCP_TOKEN_FILE=/absolute/path/to/private-token \
+  pnpm exec tsx scripts/x-local.ts <handle>
+```
+
+It reads pages until one is fully stored already, then imports the new posts.
+
+The Worker's X adapter, currently blocked, captures the authenticated web
+Bookmarks responses through Playwright.
 It keeps a page cursor between job steps and stops on a fully known page. A
 `maxPages` cap explicitly reports partial coverage; the next request resumes its
 checkpoint instead of restarting that capped scan. Instagram verifies the configured collection's link and performs up to five bounded

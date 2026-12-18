@@ -256,6 +256,72 @@ describe("parseBrowserBookmarks", () => {
 		});
 	});
 
+	it("parses the BookmarkTimeline shape with details, counts and cursor_type", () => {
+		const post = (id: string, text: string) => ({
+			rest_id: id,
+			core: {
+				user_results: {
+					result: { rest_id: "7", core: { screen_name: "bo", name: "Bo" } },
+				},
+			},
+			legacy: { conversation_id_str: id },
+			details: { full_text: text, created_at_ms: 1_700_000_000_000 },
+			counts: { favorite_count: 5 },
+		});
+		const parsed = parseBrowserBookmarks({
+			data: {
+				bookmark_timeline_v2: {
+					timeline: {
+						instructions: [
+							{
+								entries: [
+									{
+										content: {
+											itemContent: {
+												tweet_results: {
+													result: {
+														...post("100", "saved post"),
+														url_entities: [
+															{ expanded_url: "https://example.com/a" },
+														],
+														reply_to_results: { rest_id: "90" },
+														quoted_tweet_results: {
+															rest_id: "80",
+															result: post("80", "quoted post"),
+														},
+													},
+												},
+											},
+										},
+									},
+									{ content: { cursor_type: "Bottom", value: "next-page" } },
+								],
+							},
+						],
+					},
+				},
+			},
+		});
+
+		expect(parsed.data).toEqual([
+			expect.objectContaining({
+				id: "100",
+				text: "saved post",
+				created_at: "2023-11-14T22:13:20.000Z",
+				entities: { urls: [{ expanded_url: "https://example.com/a" }] },
+				referenced_tweets: [
+					{ type: "replied_to", id: "90" },
+					{ type: "quoted", id: "80" },
+				],
+				public_metrics: expect.objectContaining({ like_count: 5 }),
+			}),
+		]);
+		expect(parsed.includes?.tweets?.map((t) => t.text)).toEqual([
+			"quoted post",
+		]);
+		expect(parsed.meta?.next_token).toBe("next-page");
+	});
+
 	it("does not treat quoted tweet data as an additional bookmark", () => {
 		const payload = bookmarkPayload();
 		const item = (

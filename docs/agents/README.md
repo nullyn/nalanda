@@ -130,7 +130,7 @@ existing archive immediately. Sync is asynchronous and returns `id`, `status`,
 ```json
 {
   "tool": "nalanda_sync",
-  "arguments": { "source": "x", "maxPages": 1, "maxItems": 2 }
+  "arguments": { "source": "github", "maxPages": 1, "maxItems": 2 }
 }
 ```
 
@@ -162,8 +162,9 @@ Unsave/unstar never deletes captured archive content.
 Browser quotas are shared with other activity in the Cloudflare account. A new
 Chrome login can renew cookies but does not prove that a cloud browser will be
 accepted by Instagram or X. On security alerts, stop affected-source automation
-and involve the owner. **Instagram runs only from the owner's own Chrome on their Mac**, with
-`cloud/scripts/instagram-local.ts` (see `cloud/README.md`). Do not call
+and involve the owner. **X and Instagram run from the owner's own Chrome on their Mac**, with
+`cloud/scripts/x-local.ts` and `cloud/scripts/instagram-local.ts` (see
+`cloud/README.md`). X refuses the cloud browser, so do not sync it there. Do not call
 `nalanda_sync` for Instagram or upload its cookies: cloud logins got the account
 flagged. No export import fallback is required. Never change passwords, evade
 challenges, or upgrade to a paid plan to make hydration work.

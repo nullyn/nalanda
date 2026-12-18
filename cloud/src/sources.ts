@@ -10,6 +10,7 @@ import { parseBrowserBookmarks } from "../../src/lib/bookmarks-parser";
 import { readStandalonePostDom } from "../../src/lib/instagram-post-dom";
 import type { Env } from "./env";
 import { readDocument, type Document } from "./library";
+import { xDocuments } from "./x-documents";
 
 export interface SourceState {
 	cursor?: string;
@@ -150,50 +151,7 @@ export async function captureX(env: Env, state: SourceState): Promise<Capture> {
 			);
 		}
 		const parsed = parseBrowserBookmarks(raw);
-		const account = `acct_${username}`;
-		const users = new Map(parsed.includes?.users?.map((u) => [u.id, u]));
-		const context = new Map(parsed.includes?.tweets?.map((t) => [t.id, t]));
-		const now = new Date().toISOString();
-		const documents: Document[] = parsed.data.map((t) => {
-			const user = users.get(t.author_id);
-			const quote = context.get(
-				t.referenced_tweets?.find((r) => r.type === "quoted")?.id ?? "",
-			)?.text;
-			const urls =
-				(
-					t.entities as {
-						urls?: Array<{
-							expanded_url?: string;
-							title?: string;
-							description?: string;
-						}>;
-					}
-				)?.urls ?? [];
-			const text = [
-				t.text,
-				quote ? `Quoted post: ${quote}` : "",
-				...urls.map((u) =>
-					[u.title, u.description, u.expanded_url].filter(Boolean).join("\n"),
-				),
-			]
-				.filter(Boolean)
-				.join("\n\n");
-			return {
-				id: identity("x", account, t.id),
-				source: "x",
-				account,
-				externalId: t.id,
-				url: `https://x.com/${user?.username ?? "i/web"}/status/${t.id}`,
-				title: t.text.slice(0, 180),
-				author: user?.name ?? "",
-				text,
-				publishedAt: t.created_at,
-				publishedAtSource: "tweet.created_at",
-				savedAt: null,
-				savedAtSource: null,
-				fetchedAt: now,
-			};
-		});
+		const documents = xDocuments(parsed, `acct_${username}`);
 		const cursor =
 			typeof parsed.meta?.next_token === "string"
 				? parsed.meta.next_token
