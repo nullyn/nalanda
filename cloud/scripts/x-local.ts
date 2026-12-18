@@ -83,7 +83,7 @@ async function nextResponse(seen: number) {
 }
 
 try {
-	await page.goto("https://x.com/i/history", { waitUntil: "domcontentloaded" });
+	await page.goto("https://x.com/home", { waitUntil: "domcontentloaded" });
 	await sleep(8000);
 	checkPage();
 	const signedIn = await page.evaluate(
@@ -91,6 +91,9 @@ try {
 	);
 	if (!signedIn)
 		throw new Error("Chrome is not signed in to X as the expected account");
+	// A direct load of the bookmarks page arrives with its first posts already in
+	// it. Moving there from inside the app makes X request them.
+	await page.evaluate(`document.querySelector('a[href="/i/history"]')?.click()`);
 
 	// Newest bookmarks come first: read until a whole page is already stored.
 	const fresh = new Map<string, Document>();
