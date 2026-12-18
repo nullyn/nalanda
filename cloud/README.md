@@ -13,7 +13,8 @@ remains intact. Cloud Chromium previously synced X and Instagram to that archive
 Worker-based X hydration is deferred after the account's free browser allowance
 was consumed during testing. **Instagram is refreshed
 only from Chrome on the owner's Mac** (see below): running it from the
-cloud triggered account security alerts, so the Worker holds no Instagram session.
+cloud triggered account security alerts, and X refuses the cloud browser, so the
+Worker holds no Instagram or X session.
 Captured Instagram content remains searchable.
 
 Cloud embeddings use `@cf/google/embeddinggemma-300m`: the Gemma 3-based model,
@@ -107,9 +108,10 @@ problem is paused until you delete its `x-stopped` or `instagram-stopped` file
 in that directory.
 
 X has refused the Worker's automated browser since 16 December 2026
-(`ERR_HTTP_RESPONSE_CODE_FAILURE`), so the daily cloud X job fails.
+(`ERR_HTTP_RESPONSE_CODE_FAILURE`), so the Worker holds no X session and its daily
+schedule skips X.
 
-The Worker's X adapter, currently blocked, captures the authenticated web
+The Worker's X adapter, unused while X refuses it, captures the authenticated web
 Bookmarks responses through Playwright.
 It keeps a page cursor between job steps and stops on a fully known page. A
 `maxPages` cap explicitly reports partial coverage; the next request resumes its
@@ -146,8 +148,7 @@ explicit label. Source refreshes preserve those enrichments.
 
 Deployment requires account-scoped API permissions for Workers Scripts, D1,
 Vectorize and Queues (Edit), plus Browser Run Edit and Workers AI Read. Creating
-that credential and storing ongoing X/Instagram sessions as Worker secrets
-requires the user's specific confirmation. No paid plan is required by this
+that credential requires the user's specific confirmation. No paid plan is required by this
 configuration, but actual free CPU and usage limits must be tested after deploy.
 
 1. Install with `pnpm install` and run `pnpm --filter @nalanda/cloud build`.
@@ -158,9 +159,9 @@ configuration, but actual free CPU and usage limits must be tested after deploy.
 4. Create the `nalanda-jobs` queue. Apply all tracked migrations with
    `wrangler d1 migrations apply nalanda --remote --config <private-config>`.
 5. Deploy using the private config. Without `MCP_TOKEN`, all HTTP requests fail
-   authentication. Set a fresh random `MCP_TOKEN` and a JSON cookie array in
-   `X_SESSION_COOKIES` using Worker secrets. Do not add an Instagram session.
-   Session values must stay out of Git, model prompts and deployment logs.
+   authentication. Set a fresh random `MCP_TOKEN` using Worker secrets. Do not add
+   an X or Instagram session: both are refreshed from the Mac.
+   Tokens must stay out of Git, model prompts and deployment logs.
    Optionally set `GITHUB_TOKEN` to a fine-grained token with only public
    repository read access; without it GitHub allows 60 requests per hour and
    star syncs finish partially.
