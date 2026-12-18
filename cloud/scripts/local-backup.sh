@@ -2,12 +2,13 @@
 # Daily copy of the Nalanda Cloudflare database to the owner's Mac, run by launchd.
 # The full-text index and the vectors are left out; both rebuild from the text.
 # Needs NALANDA_WRANGLER_CONFIG (absolute path to a Wrangler config that binds
-# the D1 database) and node on PATH. Copies go to ~/Backups/nalanda.
+# the D1 database) and node on PATH. Copies go to NALANDA_BACKUP_DIR, or
+# ~/Backups/nalanda when it is unset.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
 : "${NALANDA_WRANGLER_CONFIG:?}"
-out="$HOME/Backups/nalanda"
+out="${NALANDA_BACKUP_DIR:-$HOME/Backups/nalanda}"
 echo "--- $(date '+%Y-%m-%d %H:%M')"
 trap '[ $? -eq 0 ] || osascript -e "display notification \"Database backup failed. See the log.\" with title \"Nalanda\""' EXIT
 
