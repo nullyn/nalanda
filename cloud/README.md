@@ -11,13 +11,10 @@ all three sources return results with no pending imports or embeddings. Consult
 `nalanda_status` for current coverage. The existing CLI archive
 remains intact. Cloud Chromium previously synced X and Instagram to that archive;
 Worker-based X hydration is deferred after the account's free browser allowance
-was consumed during testing. Following an Instagram account security alert, the
-old cloud session was removed and replaced after the user signed in again locally.
-Best-effort Instagram refresh is deployed with stage diagnostics and durable
-backlog processing. The October 13 live test detected a login screen during account
-verification and stopped for session renewal; successful Worker-based Instagram
-fetching remains unverified. Captured Instagram
-content remains searchable.
+was consumed during testing. **Instagram is refreshed
+only from the owner's own Chrome on their Mac** (see below): running it from the
+cloud triggered account security alerts, so the Worker holds no Instagram session.
+Captured Instagram content remains searchable.
 
 Cloud embeddings use `@cf/google/embeddinggemma-300m`: the Gemma 3-based model,
 reduced to 512 dimensions and normalized. Existing local EmbeddingGemma 2 vectors
@@ -59,7 +56,7 @@ the endpoint is intended for MCP clients.
 
 Example agent request:
 
-> Use Nalanda to refresh my X bookmarks and Instagram AI collection. Check each
+> Use Nalanda to refresh my X bookmarks and GitHub stars. Check each
 > sync job's status, and report partial scans or expired sessions. Search my saved
 > material for browser automation approaches. Cite the original URLs and preserve
 > the distinction between captured text and inferred summaries.
@@ -93,14 +90,21 @@ step and keeps the complete discovered backlog in D1 across capped or failed job
 reports discovered backlog and remaining items. Coverage is always **partial**:
 there is no guarantee of complete collection pagination or discovery.
 
-Instagram diagnostics identify `open-saved`, `verify-account`, `open-collection`,
-`discover-posts` or `read-post`. Detected login pages, challenges and account
-mismatches stop without automatic retries. Daily cron leaves a renewal-required
-job stopped. After the owner signs in and an authorized operator updates
-`INSTAGRAM_SESSION_COOKIES`, call `nalanda_sync` for Instagram with
-`sessionRenewed: true`. This explicitly resumes the job; it does not log in or
-update cookies itself. No export-import recovery is configured. UI/network
-failures remain bounded retries with stage diagnostics.
+**Instagram runs locally only.** Do not set `INSTAGRAM_SESSION_COOKIES` and do not
+call `nalanda_sync` for Instagram: a cloud or copied-cookie login can get the
+account locked. To refresh, open Chrome on the owner's Mac, signed in to
+Instagram, with View > Developer > Allow JavaScript from Apple Events on, then
+run from the `cloud` directory:
+
+```bash
+NALANDA_MCP_URL=https://nalanda.<your-workers-subdomain>.workers.dev/mcp \
+NALANDA_MCP_TOKEN_FILE=/absolute/path/to/private-token \
+  pnpm exec tsx scripts/instagram-local.ts <account> <collection-url>
+```
+
+It works in a separate Chrome window behind your own, stops on a login or
+challenge page, and imports only posts Nalanda does not have yet. The Worker's
+Instagram adapter is still in the code but unused.
 
 GitHub's cloud adapter reads public stars and READMEs via GitHub's
 free API; private repository refresh is not supported without separately scoped
@@ -135,8 +139,8 @@ configuration, but actual free CPU and usage limits must be tested after deploy.
 4. Create the `nalanda-jobs` queue. Apply all tracked migrations with
    `wrangler d1 migrations apply nalanda --remote --config <private-config>`.
 5. Deploy using the private config. Without `MCP_TOKEN`, all HTTP requests fail
-   authentication. Set a fresh random `MCP_TOKEN` and JSON cookie arrays in
-   `X_SESSION_COOKIES` and `INSTAGRAM_SESSION_COOKIES` using Worker secrets.
+   authentication. Set a fresh random `MCP_TOKEN` and a JSON cookie array in
+   `X_SESSION_COOKIES` using Worker secrets. Do not add an Instagram session.
    Session values must stay out of Git, model prompts and deployment logs.
    Optionally set `GITHUB_TOKEN` to a fine-grained token with only public
    repository read access; without it GitHub allows 60 requests per hour and
