@@ -10,7 +10,7 @@ remain available separately; their commands do not query the cloud library.
 
 ## Connect
 
-Endpoint: `https://nalanda.nullyn.workers.dev/mcp`
+Endpoint: `https://nalanda.<your-workers-subdomain>.workers.dev/mcp`
 
 Transport: Streamable HTTP
 
@@ -27,12 +27,12 @@ export NALANDA_MCP_TOKEN="$(cat "$HOME/.birdclaw/cloud-auth/nalanda-mcp-token")"
 
 # Codex: register once, then launch/restart with the environment variable set.
 codex mcp add nalanda \
-  --url https://nalanda.nullyn.workers.dev/mcp \
+  --url https://nalanda.<your-workers-subdomain>.workers.dev/mcp \
   --bearer-token-env-var NALANDA_MCP_TOKEN
 
 # Claude Code: register once, then reconnect and check /mcp.
 claude mcp add --transport http --scope user nalanda \
-  https://nalanda.nullyn.workers.dev/mcp \
+  https://nalanda.<your-workers-subdomain>.workers.dev/mcp \
   --header "Authorization: Bearer $NALANDA_MCP_TOKEN"
 ```
 
@@ -86,7 +86,7 @@ MCP wraps the payload in `content` text blocks containing JSON. Decode that JSON
 before reading `items` or `text`; use `structuredContent` if a client supplies it.
 
 Document IDs are opaque strings. An X ID may look like
-`["x","acct_nullyn","1657612655019061248"]`. Pass the **entire `item.id` string**
+`["x","acct_alice","1234567890123456789"]`. Pass the **entire `item.id` string**
 unchanged to `documentId`; do not JSON-parse it into an array, extract the tweet ID,
 reconstruct it, or substitute `externalId`, `passageId` or the source URL.
 Serialize request arguments with a JSON library so embedded quotes remain intact.

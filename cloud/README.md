@@ -4,9 +4,9 @@ This is the Cloudflare implementation of Nalanda. It uses Workers, D1, Vectorize
 Workers AI, Browser Run and Queues. Your Mac runs only the agent client after
 migration. It needs no local server, Ollama, OpenRouter or paid JEV API.
 
-**Current state:** deployed at `https://nalanda.nullyn.workers.dev/mcp`. Authentication,
+**Current state:** deployed at `https://nalanda.<your-workers-subdomain>.workers.dev/mcp`. Authentication,
 MCP discovery, GitHub hydration, semantic search and document reading have been
-verified against the hosted bindings. All 5,162 archived documents have been ingested and indexed; live searches across
+verified against the hosted bindings. All archived documents have been ingested and indexed; live searches across
 all three sources return results with no pending imports or embeddings. Consult
 `nalanda_status` for current coverage. The existing CLI archive
 remains intact. Cloud Chromium previously synced X and Instagram to that archive;
@@ -24,7 +24,7 @@ vectors. D1 holds the canonical text and provenance; Vectorize is derived data.
 
 ## Connect after deployment
 
-The endpoint is `https://nalanda.nullyn.workers.dev/mcp`.
+The endpoint is `https://nalanda.<your-workers-subdomain>.workers.dev/mcp`.
 Authentication uses a dedicated Nalanda token, **not your Cloudflare API token**.
 Keep the Nalanda token in the client's environment or a protected local file.
 

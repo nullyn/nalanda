@@ -199,7 +199,7 @@ The existing X bookmark UI and `search saved` keyword command still work.
 The local CLI provides unified semantic retrieval. A remote MCP implementation
 is now available in [cloud/README.md](../cloud/README.md), with D1, Vectorize,
 Cloudflare's 512-dimensional EmbeddingGemma 300M and bounded queued hydration.
-It is deployed at `https://nalanda.nullyn.workers.dev/mcp`; authentication, GitHub
+It is deployed at `https://nalanda.<your-workers-subdomain>.workers.dev/mcp`; authentication, GitHub
 hydration and hosted retrieval are verified. Archive migration has completed;
 the local archive remains available until coverage is verified. X's incremental refresh walks
 newest bookmarks until a fully known page; tweet publication dates cannot identify
