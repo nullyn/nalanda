@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "dotenv/config";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -27,6 +28,15 @@ import {
 	runBookmarkSyncJob,
 } from "#/lib/bookmark-sync-job";
 import { generateBookmarkMetadata } from "#/lib/bookmark-metadata";
+import {
+	enrichBookmarkReplies,
+	importBookmarkReplySelections,
+	previewBookmarkReplyCandidates,
+	type BookmarkReplyPreview,
+	type BookmarkReplySelectionInput,
+} from "#/lib/bookmark-reply-enrichment";
+import { previewBookmarkRepliesInBrowser } from "#/lib/browser-bookmark-reply-preview";
+import { createChromeDevToolsCli } from "#/lib/chrome-devtools-cli";
 import {
 	ensureBirdclawDirs,
 	getBirdclawPaths,
@@ -57,6 +67,46 @@ function print(data: unknown, asJson: boolean) {
 
 function printError(error: string) {
 	console.error(JSON.stringify({ error }));
+}
+
+function parseSourceTweetIds(value?: string) {
+	const ids = value
+		?.split(",")
+		.map((id) => id.trim())
+		.filter((id) => id.length > 0);
+	return ids?.length ? ids : undefined;
+}
+
+function parseRequiredSourceTweetIds(value?: string) {
+	const parts = value?.split(",");
+	if (!parts?.length || parts.some((id) => !id.trim())) {
+		printError(
+			"--source must be a non-empty comma-separated list of tweet ids",
+		);
+		process.exitCode = 1;
+		return undefined;
+	}
+	return parts.map((id) => id.trim());
+}
+
+function parsePositiveInteger(value: string, flag: string) {
+	const parsed = Number(value);
+	if (!Number.isInteger(parsed) || parsed < 1) {
+		printError(`${flag} must be a positive integer`);
+		process.exitCode = 1;
+		return undefined;
+	}
+	return parsed;
+}
+
+function readJsonFile<T>(path: string, label: string): T {
+	try {
+		return JSON.parse(readFileSync(path, "utf8")) as T;
+	} catch (error) {
+		throw new Error(
+			`Could not read ${label} JSON at ${path}: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
 }
 
 const IMPORT_SLICE_LABELS: Record<ImportProgressSlice, string> = {
@@ -332,7 +382,11 @@ const searchCommand = program
 
 searchCommand
 	.command("tweets [query]")
-	.option("--resource <resource>", "home, mentions, or authored", "home")
+	.option(
+		"--resource <resource>",
+		"home, mentions, authored, bookmarks, or likes",
+		"home",
+	)
 	.option("--replied", "Only replied items")
 	.option("--unreplied", "Only unreplied items")
 	.option("--since <date>", "Include tweets created at or after this date")
@@ -344,6 +398,7 @@ searchCommand
 		"Override the low-quality like threshold (default 50)",
 	)
 	.option("--quality-reason", "Include qualityReason on each row")
+	.option("--author <handle>", "Filter by author handle")
 	.option("--liked", "Only liked tweets")
 	.option("--bookmarked", "Only bookmarked tweets")
 	.option("--limit <n>", "Limit results", "20")
@@ -362,13 +417,18 @@ searchCommand
 			: options.unreplied
 				? "unreplied"
 				: "all";
+		const resource =
+			options.resource === "mentions"
+				? "mentions"
+				: options.resource === "authored"
+					? "authored"
+					: options.resource === "bookmarks"
+						? "bookmarks"
+						: options.resource === "likes"
+							? "likes"
+							: "home";
 		const items = listTimelineItems({
-			resource:
-				options.resource === "mentions"
-					? "mentions"
-					: options.resource === "authored"
-						? "authored"
-						: "home",
+			resource,
 			search: query,
 			replyFilter,
 			since: options.since,
@@ -377,6 +437,7 @@ searchCommand
 			qualityFilter: options.hideLowQuality ? "summary" : "all",
 			lowQualityThreshold: minLikes,
 			includeQualityReason: Boolean(options.qualityReason),
+			authorHandle: options.author,
 			likedOnly: Boolean(options.liked),
 			bookmarkedOnly: Boolean(options.bookmarked),
 			limit: Number(options.limit),
@@ -485,6 +546,139 @@ jobsCommand
 			model: options.model,
 			provider: options.provider,
 			skipImageLabels: Boolean(options.skipImageLabels),
+		});
+		print(result, true);
+	});
+
+jobsCommand
+	.command("preview-bookmark-replies")
+	.description(
+		"Fetch up to 25 direct-reply candidates per bookmark or indexed parent without writing",
+	)
+	.option("--limit <n>", "Maximum bookmark/parent sources to preview", "25")
+	.option(
+		"--source <ids>",
+		"Comma-separated bookmark or indexed-parent tweet ids",
+	)
+	.action(async (options) => {
+		const result = await previewBookmarkReplyCandidates({
+			limit: Number(options.limit),
+			sourceTweetIds: parseSourceTweetIds(options.source),
+		});
+		print(result, true);
+	});
+
+jobsCommand
+	.command("preview-browser-bookmark-replies")
+	.description(
+		"Preview direct replies in an already-authorized local Chrome session without writing",
+	)
+	.option(
+		"--source <ids>",
+		"Comma-separated bookmark or indexed-parent tweet ids",
+	)
+	.option("--limit <n>", "Maximum bookmark/parent sources to preview", "5")
+	.option(
+		"--browser-command <path>",
+		"Chrome DevTools command path",
+		"chrome-devtools",
+	)
+	.action(async (options) => {
+		const sourceTweetIds = parseRequiredSourceTweetIds(options.source);
+		const limit = parsePositiveInteger(options.limit, "--limit");
+		const browserCommand = options.browserCommand.trim();
+		if (!sourceTweetIds || limit === undefined) return;
+		if (limit > 5) {
+			printError("--limit must not exceed 5");
+			process.exitCode = 1;
+			return;
+		}
+		if (!browserCommand) {
+			printError("--browser-command must not be empty");
+			process.exitCode = 1;
+			return;
+		}
+		try {
+			const result = await previewBookmarkRepliesInBrowser({
+				limit,
+				sourceTweetIds,
+				chrome: createChromeDevToolsCli({ command: browserCommand }),
+			});
+			print(result, true);
+		} catch (error) {
+			printError(error instanceof Error ? error.message : String(error));
+			process.exitCode = 1;
+		}
+	});
+
+jobsCommand
+	.command("import-bookmark-replies")
+	.description("Persist manually selected replies from a preview JSON payload")
+	.requiredOption(
+		"--preview <path>",
+		"Preview JSON emitted by preview-bookmark-replies",
+	)
+	.requiredOption(
+		"--selections <path>",
+		"JSON array of source/reply selections",
+	)
+	.option("--selector <label>", "Selection provenance label", "codex")
+	.action(async (options) => {
+		const preview = readJsonFile<BookmarkReplyPreview>(
+			options.preview,
+			"preview",
+		);
+		const selectionPayload = readJsonFile<
+			| BookmarkReplySelectionInput[]
+			| { selections?: BookmarkReplySelectionInput[] }
+		>(options.selections, "selections");
+		const selections = Array.isArray(selectionPayload)
+			? selectionPayload
+			: selectionPayload.selections;
+		if (!Array.isArray(selections)) {
+			throw new Error(
+				"selections JSON must be an array or an object with a selections array",
+			);
+		}
+		const result = await importBookmarkReplySelections({
+			preview,
+			selections,
+			selector: options.selector,
+		});
+		print(result, true);
+	});
+
+jobsCommand
+	.command("enrich-bookmark-replies")
+	.description(
+		"Select and persist high-signal replies using an explicitly named AI provider and model",
+	)
+	.requiredOption(
+		"--provider <provider>",
+		"AI provider: openai, openrouter, or ollama",
+	)
+	.requiredOption(
+		"--model <model>",
+		"Explicit AI model; required to prevent silent API spend",
+	)
+	.option("--limit <n>", "Maximum bookmark/parent sources to enrich", "25")
+	.option(
+		"--source <ids>",
+		"Comma-separated bookmark or indexed-parent tweet ids",
+	)
+	.action(async (options) => {
+		if (
+			!(["openai", "openrouter", "ollama"] as string[]).includes(
+				options.provider,
+			)
+		) {
+			throw new Error("--provider must be openai, openrouter, or ollama");
+		}
+		const result = await enrichBookmarkReplies({
+			provider: options.provider as "openai" | "openrouter" | "ollama",
+			model: options.model,
+			limit: Number(options.limit),
+			sourceTweetIds: parseSourceTweetIds(options.source),
 		});
 		print(result, true);
 	});

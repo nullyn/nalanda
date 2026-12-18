@@ -1,5 +1,5 @@
 import type { Database } from "./sqlite";
-import { Effect } from "effect";
+import { Either, Effect } from "effect";
 import {
 	listBookmarkedTweetsViaBirdEffect,
 	listLikedTweetsViaBirdEffect,
@@ -259,8 +259,8 @@ function createReferenceParentWriter(db: Database) {
     insert into tweets (
       id, account_id, author_profile_id, kind, text, created_at,
       is_replied, reply_to_id, like_count, media_count, bookmarked, liked,
-      entities_json, media_json, quoted_tweet_id
-    ) values (?, ?, ?, 'reference', ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
+      entities_json, media_json, quoted_tweet_id, conversation_id
+    ) values (?, ?, ?, 'reference', ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)
     on conflict(id) do update set
       author_profile_id = excluded.author_profile_id,
       text = excluded.text,
@@ -275,6 +275,7 @@ function createReferenceParentWriter(db: Database) {
       is_replied = max(tweets.is_replied, excluded.is_replied),
       reply_to_id = coalesce(excluded.reply_to_id, tweets.reply_to_id),
       quoted_tweet_id = coalesce(excluded.quoted_tweet_id, tweets.quoted_tweet_id),
+      conversation_id = coalesce(excluded.conversation_id, tweets.conversation_id),
       kind = tweets.kind,
       bookmarked = tweets.bookmarked,
       liked = tweets.liked
@@ -306,6 +307,7 @@ function createReferenceParentWriter(db: Database) {
 			JSON.stringify(parent.entities ?? {}),
 			buildMediaJsonFromIncludes(parent, mediaItems),
 			parentQuotedId,
+			parent.conversation_id ?? null,
 		);
 		replaceTweetFts(db, parent.id, parent.text);
 	};
@@ -329,8 +331,8 @@ function mergeTimelineCollectionIntoLocalStore(
     insert into tweets (
       id, account_id, author_profile_id, kind, text, created_at,
       is_replied, reply_to_id, like_count, media_count, bookmarked, liked,
-      entities_json, media_json, quoted_tweet_id
-    ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      entities_json, media_json, quoted_tweet_id, conversation_id
+    ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     on conflict(id) do update set
       account_id = tweets.account_id,
       author_profile_id = excluded.author_profile_id,
@@ -350,6 +352,7 @@ function mergeTimelineCollectionIntoLocalStore(
       is_replied = max(tweets.is_replied, excluded.is_replied),
       reply_to_id = coalesce(excluded.reply_to_id, tweets.reply_to_id),
       quoted_tweet_id = coalesce(excluded.quoted_tweet_id, tweets.quoted_tweet_id),
+      conversation_id = coalesce(excluded.conversation_id, tweets.conversation_id),
       bookmarked = tweets.bookmarked,
       liked = tweets.liked
     `,
@@ -416,6 +419,7 @@ function mergeTimelineCollectionIntoLocalStore(
 				JSON.stringify(tweet.entities ?? {}),
 				buildMediaJsonFromIncludes(tweet, payload.includes?.media),
 				quotedTweetId,
+				tweet.conversation_id ?? null,
 			);
 			upsertCollection.run(
 				accountId,
@@ -698,6 +702,13 @@ export interface BackfillBookmarkParentsResult {
 	missingParents: number;
 	fetched: number;
 	persisted: number;
+	unavailableParentIds: string[];
+}
+
+function isTweetNotFoundError(error: unknown) {
+	return /tweet not found/i.test(
+		error instanceof Error ? error.message : String(error),
+	);
 }
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -782,29 +793,53 @@ export function backfillBookmarkReferenceParentsEffect({
 		const writeReferenceParent = createReferenceParentWriter(database);
 		let fetched = 0;
 		let persisted = 0;
+		const unavailableParentIds: string[] = [];
 		for (const ids of chunk(missingIds, effectiveBatchSize)) {
-			const response = yield* lookupTweetsByIdsEffect(ids, mode);
-			fetched += response.data.length;
-			const usersById = new Map(
-				(response.includes?.users ?? []).map((user) => [user.id, user]),
+			const batchResult = yield* Effect.either(
+				lookupTweetsByIdsEffect(ids, mode),
 			);
-			yield* trySync(() =>
-				database.transaction(() => {
-					for (const parent of response.data) {
-						const accountId = parentAccountById.get(parent.id);
-						if (!accountId) {
-							continue;
-						}
-						writeReferenceParent(
-							accountId,
-							parent,
-							usersById,
-							response.includes?.media,
-						);
-						persisted += 1;
+			const responses = Either.isRight(batchResult) ? [batchResult.right] : [];
+			if (Either.isLeft(batchResult)) {
+				if (mode !== "bird") {
+					return yield* Effect.fail(batchResult.left);
+				}
+				for (const id of ids) {
+					const individualResult = yield* Effect.either(
+						lookupTweetsByIdsEffect([id], mode),
+					);
+					if (Either.isRight(individualResult)) {
+						responses.push(individualResult.right);
+						continue;
 					}
-				})(),
-			);
+					if (!isTweetNotFoundError(individualResult.left)) {
+						return yield* Effect.fail(individualResult.left);
+					}
+					unavailableParentIds.push(id);
+				}
+			}
+			for (const response of responses) {
+				fetched += response.data.length;
+				const usersById = new Map(
+					(response.includes?.users ?? []).map((user) => [user.id, user]),
+				);
+				yield* trySync(() =>
+					database.transaction(() => {
+						for (const parent of response.data) {
+							const accountId = parentAccountById.get(parent.id);
+							if (!accountId) {
+								continue;
+							}
+							writeReferenceParent(
+								accountId,
+								parent,
+								usersById,
+								response.includes?.media,
+							);
+							persisted += 1;
+						}
+					})(),
+				);
+			}
 		}
 
 		return {
@@ -812,6 +847,7 @@ export function backfillBookmarkReferenceParentsEffect({
 			missingParents: missingIds.length,
 			fetched,
 			persisted,
+			unavailableParentIds,
 		};
 	});
 }

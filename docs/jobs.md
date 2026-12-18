@@ -111,6 +111,40 @@ birdclaw --json jobs install-bookmarks-launchd \
 
 The plist sources that file inside the scheduled process. The cookies stay on your machine, in your home directory, with mode `0600`. They are never written into the plist itself.
 
+## `jobs preview-browser-bookmark-replies`
+
+This is a deliberate, preview-only path for inspecting the replies initially visible on a bookmark or indexed-parent status page through an already signed-in local Chrome session. It requires an explicit, bounded source list; it never selects the whole corpus by default.
+
+Before using it, an operator must set up the local browser connection:
+
+- Chrome 144 or newer is installed and already signed in to X.
+- In Chrome, enable remote debugging at [chrome://inspect/#remote-debugging](chrome://inspect/#remote-debugging) and grant Chrome the requested permission.
+- Start the local connector yourself:
+
+```bash
+chrome-devtools start --autoConnect --no-usage-statistics
+```
+
+Then preview one or more known bookmark or indexed-parent IDs:
+
+```bash
+birdclaw jobs preview-browser-bookmark-replies \
+  --source 1234567890123456789,9876543210987654321 \
+  --limit 2
+```
+
+`--source <ids>` is required and must be a non-empty comma-separated list. `--limit <n>` defaults to `5` and cannot exceed `5`. Use `--browser-command /path/to/chrome-devtools` only when the connector is not on `PATH`.
+
+The command attaches only to the already signed-in local Chrome session. It creates and closes only the tabs it owns. It is preview-only: it makes no database writes, has no API or provider fallback, does not scroll, and considers only the initially visible DOM. Results are JSON in the same preview shape accepted by the import workflow.
+
+Review the JSON manually, write a separate selections JSON file, then import those choices in a separate step:
+
+```bash
+birdclaw jobs import-bookmark-replies \
+  --preview /path/to/browser-preview.json \
+  --selections /path/to/selections.json
+```
+
 ## Useful checks
 
 After install:

@@ -25,7 +25,7 @@ this before changing code or querying data.
   ```bash
   birdclaw --help
   birdclaw db stats --json
-  birdclaw jobs generate-bookmark-metadata --provider openrouter --model "nvidia/nemotron-3-super-120b-a12b:free"
+  birdclaw jobs generate-bookmark-metadata --provider openrouter --model "google/gemini-3.1-flash-lite"
   ```
 
 - In a source checkout, the development equivalent is:
@@ -74,13 +74,21 @@ this before changing code or querying data.
 - The active OpenRouter model for the owner is:
 
   ```text
-  nvidia/nemotron-3-super-120b-a12b:free
+  google/gemini-3.1-flash-lite
   ```
 
-- As of the latest local check, the database exists at `/Users/nalin/.birdclaw/birdclaw.sqlite`.
-  `xurl` is installed but not authenticated, so true live X account sync still requires
-  registering/authenticating an X app/user before `sync likes` or `sync bookmarks` can pull
-  real account data.
+- The database lives at `~/.birdclaw/birdclaw.sqlite`. It is private and is never committed.
+  `xurl` authenticates through OAuth2 with its `birdclaw` app configuration, after which
+  `sync bookmarks` and `sync likes` pull live data.
+- **Live-X safety pause (2026-07-26):** the owner has requested an official X data archive.
+  Until that archive is inspected or the owner explicitly authorizes the paid official API,
+  do **not** run `bird`, browser/CDP, `xurl`, or launchd collection/reply fetches; do not
+  create cookie env files or extract session tokens. Do not treat artificial delays as making
+  cookie-backed browser automation safe: X's published rules prohibit non-API automation.
+  The current local snapshot is useful but not a verified complete bookmark history. The
+  archive-first resume procedure is: inspect the archive read-only → establish which
+  collections it contains → import only those records → reconcile counts before considering
+  an official API top-up.
 
 ### Future
 
@@ -88,8 +96,6 @@ this before changing code or querying data.
   `birdclaw` binary automatically, and source checkouts now provide
   `pnpm run install:cli` (`npm link`) so `birdclaw --help` works without remembering
   `pnpm exec tsx src/cli.ts`.
-- Finish real-account setup: `xurl auth apps add`, `xurl auth oauth2`, `xurl auth default`,
-  then validate with `birdclaw auth status --json`.
 - Add an agent quickstart that shows the minimal loop:
   `sync bookmarks` → `backfill-bookmark-parents` → `generate-bookmark-metadata` →
   `/api/query?resource=bookmarks`.
@@ -300,7 +306,7 @@ continues in order (`tweet_metadata` table → generation job → query surface)
   failures. OpenAI remains the default provider (`OPENAI_API_KEY`). OpenRouter is supported
   through its OpenAI-compatible endpoint (`https://openrouter.ai/api/v1/chat/completions`)
   with `BIRDCLAW_AI_PROVIDER=openrouter` or `--provider openrouter`, `OPENROUTER_API_KEY`,
-  and `BIRDCLAW_OPENAI_MODEL`/`--model` (for example `nvidia/nemotron-3-super-120b-a12b:free`). Ollama Cloud
+  and `BIRDCLAW_OPENAI_MODEL`/`--model` (for example `google/gemini-3.1-flash-lite`). Ollama Cloud
   is supported directly through `https://ollama.com/api` with `BIRDCLAW_AI_PROVIDER=ollama`
   or `--provider ollama`, `OLLAMA_API_KEY`, and `BIRDCLAW_OPENAI_MODEL`/`--model` (for
   example `deepseek-v4-flash`). Ollama text metadata is parsed from JSON-only chat output;
@@ -322,5 +328,30 @@ continues in order (`tweet_metadata` table → generation job → query surface)
   unless `--refresh` is passed, so repeated limited runs progress to older unprocessed
   bookmarks. Image labeling is best-effort: if the selected model/provider cannot label
   images, the job still writes text metadata, URLs, and translations with empty image labels.
+
+**Phase 4 — High-signal replies: IMPLEMENTED, historical run not started.**
+
+**Operational override (2026-07-26):** do not run the Bird/browser preview or enrichment
+commands while the live-X safety pause above is active. Existing reply selections remain
+readable; no new replies should be fetched or analyzed until an archive import or explicitly
+authorized official-API path provides candidates with a provable direct-reply relationship.
+
+- `tweets.conversation_id` is added additively and populated by live collection/parent
+  writes when X or bird supplies it. `bookmark_reply_selections` stores only selected direct
+  replies, keyed by source/reply id with the reason, selector label, and timestamp.
+- `birdclaw jobs preview-bookmark-replies` is read-only: it covers bookmarks plus their
+  immediate indexed quote/retweet parent, prefers `bird thread`, falls back to xurl
+  conversation search, caps visible candidates at 25, and reports unavailable sources rather
+  than treating them as empty. `import-bookmark-replies` accepts preview JSON plus a selected
+  IDs/reasons JSON file, rejects unknown candidates and more than five selections per source,
+  then persists the chosen rows and FTS entries idempotently.
+- `/api/query?resource=bookmarks` and bookmark CLI results expose `selectedReplies` on the
+  bookmark and its quoted/retweeted parent. Likes and unrelated references do not receive it.
+  Replies deliberately do not get separate metadata or frontend rendering in this phase.
+- `birdclaw jobs enrich-bookmark-replies` requires both `--provider` and `--model`; the
+  intended daily invocation is `--provider openrouter --model
+  qwen/qwen3-vl-30b-a3b-instruct`. It uses the same persisted-preview validation path. Do not
+  alter the existing launchd job until a bounded, Codex-assisted historical preview/import has
+  been reviewed successfully.
 
 Keep this file updated as the design evolves.

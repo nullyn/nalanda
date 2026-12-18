@@ -17,6 +17,11 @@ const validateBackupMock = vi.fn();
 const runBookmarkSyncJobMock = vi.fn();
 const installBookmarkSyncLaunchAgentMock = vi.fn();
 const generateBookmarkMetadataMock = vi.fn();
+const previewBookmarkReplyCandidatesMock = vi.fn();
+const previewBookmarkRepliesInBrowserMock = vi.fn();
+const createChromeDevToolsCliMock = vi.fn();
+const importBookmarkReplySelectionsMock = vi.fn();
+const enrichBookmarkRepliesMock = vi.fn();
 const listTimelineItemsMock = vi.fn();
 const syncTimelineCollectionMock = vi.fn();
 const backfillBookmarkReferenceParentsMock = vi.fn();
@@ -73,6 +78,25 @@ vi.mock("#/lib/bookmark-metadata", () => ({
 		generateBookmarkMetadataMock(...args),
 }));
 
+vi.mock("#/lib/bookmark-reply-enrichment", () => ({
+	previewBookmarkReplyCandidates: (...args: unknown[]) =>
+		previewBookmarkReplyCandidatesMock(...args),
+	importBookmarkReplySelections: (...args: unknown[]) =>
+		importBookmarkReplySelectionsMock(...args),
+	enrichBookmarkReplies: (...args: unknown[]) =>
+		enrichBookmarkRepliesMock(...args),
+}));
+
+vi.mock("#/lib/browser-bookmark-reply-preview", () => ({
+	previewBookmarkRepliesInBrowser: (...args: unknown[]) =>
+		previewBookmarkRepliesInBrowserMock(...args),
+}));
+
+vi.mock("#/lib/chrome-devtools-cli", () => ({
+	createChromeDevToolsCli: (...args: unknown[]) =>
+		createChromeDevToolsCliMock(...args),
+}));
+
 vi.mock("#/lib/queries", () => ({
 	getQueryEnvelope: () => getQueryEnvelopeMock(),
 	listTimelineItems: (...args: unknown[]) => listTimelineItemsMock(...args),
@@ -115,6 +139,11 @@ describe("cli", () => {
 		runBookmarkSyncJobMock.mockReset();
 		installBookmarkSyncLaunchAgentMock.mockReset();
 		generateBookmarkMetadataMock.mockReset();
+		previewBookmarkReplyCandidatesMock.mockReset();
+		previewBookmarkRepliesInBrowserMock.mockReset();
+		createChromeDevToolsCliMock.mockReset();
+		importBookmarkReplySelectionsMock.mockReset();
+		enrichBookmarkRepliesMock.mockReset();
 		listTimelineItemsMock.mockReset();
 		syncTimelineCollectionMock.mockReset();
 		backfillBookmarkReferenceParentsMock.mockReset();
@@ -168,6 +197,27 @@ describe("cli", () => {
 			scanned: 2,
 			generated: 1,
 			skipped: 1,
+			failed: 0,
+		});
+		previewBookmarkReplyCandidatesMock.mockResolvedValue({
+			sources: [],
+			summary: { scanned: 0, bird: 0, xurl: 0, unavailable: 0, candidates: 0 },
+		});
+		createChromeDevToolsCliMock.mockReturnValue({ browser: "client" });
+		previewBookmarkRepliesInBrowserMock.mockResolvedValue({
+			sources: [],
+			summary: {
+				scanned: 0,
+				bird: 0,
+				xurl: 0,
+				browser: 0,
+				unavailable: 0,
+				candidates: 0,
+			},
+		});
+		enrichBookmarkRepliesMock.mockResolvedValue({
+			scanned: 0,
+			selected: 0,
 			failed: 0,
 		});
 		listTimelineItemsMock.mockReturnValue([{ id: "tweet_1" }]);
@@ -377,6 +427,28 @@ describe("cli", () => {
 			"node",
 			"birdclaw",
 			"jobs",
+			"preview-bookmark-replies",
+			"--limit",
+			"3",
+			"--source",
+			"tweet_1,tweet_2",
+		]);
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
+			"enrich-bookmark-replies",
+			"--provider",
+			"openrouter",
+			"--model",
+			"qwen/qwen3-vl-30b-a3b-instruct",
+			"--limit",
+			"3",
+		]);
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
 			"generate-bookmark-metadata",
 			"--refresh",
 			"--limit",
@@ -423,8 +495,122 @@ describe("cli", () => {
 			mode: "xurl",
 			batchSize: 25,
 		});
+		expect(previewBookmarkReplyCandidatesMock).toHaveBeenCalledWith({
+			limit: 3,
+			sourceTweetIds: ["tweet_1", "tweet_2"],
+		});
+		expect(enrichBookmarkRepliesMock).toHaveBeenCalledWith({
+			provider: "openrouter",
+			model: "qwen/qwen3-vl-30b-a3b-instruct",
+			limit: 3,
+			sourceTweetIds: undefined,
+		});
 		expect(installBookmarkSyncLaunchAgentMock).toHaveBeenCalledWith(
 			expect.objectContaining({ program: "birdclaw", load: false }),
+		);
+	});
+
+	it("previews selected bookmark replies through the local browser and prints JSON", async () => {
+		const { runCli } = await loadCli();
+		const preview = {
+			sources: [],
+			summary: {
+				scanned: 0,
+				bird: 0,
+				xurl: 0,
+				browser: 0,
+				unavailable: 0,
+				candidates: 0,
+			},
+		};
+		previewBookmarkRepliesInBrowserMock.mockResolvedValueOnce(preview);
+
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
+			"preview-browser-bookmark-replies",
+			"--source",
+			"tweet_1, tweet_2",
+			"--limit",
+			"2",
+			"--browser-command",
+			"/usr/local/bin/chrome-devtools",
+		]);
+
+		expect(createChromeDevToolsCliMock).toHaveBeenCalledWith({
+			command: "/usr/local/bin/chrome-devtools",
+		});
+		expect(previewBookmarkRepliesInBrowserMock).toHaveBeenCalledWith({
+			limit: 2,
+			sourceTweetIds: ["tweet_1", "tweet_2"],
+			chrome: { browser: "client" },
+		});
+		expect(consoleLogMock).toHaveBeenCalledWith(
+			JSON.stringify(preview, null, 2),
+		);
+		expect(importBookmarkReplySelectionsMock).not.toHaveBeenCalled();
+		expect(enrichBookmarkRepliesMock).not.toHaveBeenCalled();
+		expect(generateBookmarkMetadataMock).not.toHaveBeenCalled();
+		expect(syncTimelineCollectionMock).not.toHaveBeenCalled();
+	});
+
+	it("rejects browser reply previews without a usable source or positive limit before browser work", async () => {
+		const { runCli } = await loadCli();
+
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
+			"preview-browser-bookmark-replies",
+		]);
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
+			"preview-browser-bookmark-replies",
+			"--source",
+			"tweet_1,,tweet_2",
+		]);
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
+			"preview-browser-bookmark-replies",
+			"--source",
+			"tweet_1",
+			"--limit",
+			"0",
+		]);
+		await runCli([
+			"node",
+			"birdclaw",
+			"jobs",
+			"preview-browser-bookmark-replies",
+			"--source",
+			"tweet_1",
+			"--limit",
+			"6",
+		]);
+
+		expect(previewBookmarkRepliesInBrowserMock).not.toHaveBeenCalled();
+		expect(createChromeDevToolsCliMock).not.toHaveBeenCalled();
+		expect(importBookmarkReplySelectionsMock).not.toHaveBeenCalled();
+		expect(enrichBookmarkRepliesMock).not.toHaveBeenCalled();
+		expect(generateBookmarkMetadataMock).not.toHaveBeenCalled();
+		expect(syncTimelineCollectionMock).not.toHaveBeenCalled();
+		expect(consoleErrorMock).toHaveBeenCalledWith(
+			JSON.stringify({
+				error: "--source must be a non-empty comma-separated list of tweet ids",
+			}),
+		);
+		expect(consoleErrorMock).toHaveBeenCalledWith(
+			JSON.stringify({
+				error: "--limit must be a positive integer",
+			}),
+		);
+		expect(consoleErrorMock).toHaveBeenCalledWith(
+			JSON.stringify({ error: "--limit must not exceed 5" }),
 		);
 	});
 

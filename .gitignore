@@ -19,3 +19,9 @@ coverage
 playwright-report
 test-results
 .pnpm-store/
+# Local databases hold the saved library; never commit them
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3

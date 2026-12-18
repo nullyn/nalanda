@@ -1106,6 +1106,11 @@ describe("birdclaw queries", () => {
           'metadata_like', 'acct_primary', 'profile_me', 'home',
           'Liked product metadata', '2026-03-11T12:03:00.000Z',
           0, null, 1, 0, 0, 0, '{}', '[]', null
+        ),
+        (
+          'metadata_selected_reply', 'acct_primary', 'profile_me', 'reference',
+          'Use the hosted API with the retry header enabled.', '2026-03-11T12:04:00.000Z',
+          1, 'metadata_parent', 3, 0, 0, 0, '{}', '[]', null
         );
 
       insert into tweet_collections (
@@ -1143,6 +1148,14 @@ describe("birdclaw queries", () => {
           '[]', '["https://like.example"]', 'gpt-test',
           '2026-03-11T12:12:00.000Z'
         );
+
+      insert into bookmark_reply_selections (
+        source_tweet_id, reply_tweet_id, selection_reason, selector, selected_at
+      ) values (
+        'metadata_parent', 'metadata_selected_reply',
+        'Concrete API configuration detail.', 'codex',
+        '2026-03-11T12:13:00.000Z'
+      );
     `);
 
 		const bookmarkResponse = queryResource("bookmarks", {
@@ -1179,11 +1192,25 @@ describe("birdclaw queries", () => {
 			model: "gpt-test",
 			generatedAt: "2026-03-11T12:11:00.000Z",
 		});
+		expect(bookmarkItem?.quotedTweet).toMatchObject({
+			selectedReplies: [
+				{
+					id: "metadata_selected_reply",
+					text: "Use the hosted API with the retry header enabled.",
+					selectionReason: "Concrete API configuration detail.",
+				},
+			],
+		});
+		expect(bookmarkItem?.selectedReplies).toEqual([]);
 		expect(missingItem?.metadata).toBeUndefined();
 		expect(likeItem?.metadata).toMatchObject({
 			keywords: ["like keyword"],
 			summary: "Like summary",
 		});
+		expect(
+			(likeItem as TimelineItem & { selectedReplies?: unknown })
+				?.selectedReplies,
+		).toBeUndefined();
 	});
 
 	it("returns an archived tweet conversation from the root", () => {

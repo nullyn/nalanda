@@ -32,6 +32,26 @@ export interface OpenAITweetImageLabels {
 	model: string;
 }
 
+export interface OpenAIReplySelection {
+	replyTweetId: string;
+	selectionReason: string;
+}
+
+export interface OpenAIReplySelectionInput {
+	source: { id: string; text: string };
+	candidates: Array<{
+		id: string;
+		text: string;
+		authorHandle: string;
+		likeCount: number;
+	}>;
+}
+
+export interface OpenAIReplySelectionResult {
+	selections: OpenAIReplySelection[];
+	model: string;
+}
+
 export type AIProvider = "openai" | "ollama" | "openrouter";
 
 export interface OpenAITweetMetadataOptions {
@@ -90,7 +110,7 @@ function resolveAIProvider(
 }
 
 const DEFAULT_OPENAI_MODEL = "gpt-5.2";
-const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
+const DEFAULT_OPENROUTER_MODEL = "google/gemini-3.1-flash-lite";
 const DEFAULT_OLLAMA_MODEL = "deepseek-v4-flash";
 
 function resolveAIModel(
@@ -303,6 +323,107 @@ function requestOllamaChatEffect(args: {
 			}),
 		}),
 	).pipe(Effect.mapError(toError));
+}
+
+export function selectHighSignalBookmarkRepliesEffect(
+	input: OpenAIReplySelectionInput,
+	options: OpenAITweetMetadataOptions,
+): Effect.Effect<OpenAIReplySelectionResult, Error> {
+	return Effect.gen(function* () {
+		const provider = resolveAIProvider(options);
+		const apiKey =
+			provider === "ollama"
+				? process.env.OLLAMA_API_KEY
+				: provider === "openrouter"
+					? process.env.OPENROUTER_API_KEY
+					: process.env.OPENAI_API_KEY;
+		if (!apiKey) {
+			return yield* Effect.fail(
+				new Error(
+					provider === "ollama"
+						? "OLLAMA_API_KEY is not set"
+						: provider === "openrouter"
+							? "OPENROUTER_API_KEY is not set"
+							: "OPENAI_API_KEY is not set",
+				),
+			);
+		}
+		const model = resolveAIModel(provider, options);
+		const system =
+			'Select at most five high-signal direct replies to an AI product/project post. High signal means concrete implementation detail, useful correction or caveat, product/tool link, substantive comparison, or clear author answer. Reject praise, jokes, repeats, vague questions, and unrelated discussion. Return exactly one JSON object: {"selections":[{"replyTweetId":"...","selectionReason":"..."}]}. selectionReason must be concise.';
+		const response =
+			provider === "ollama"
+				? yield* requestOllamaChatEffect({ apiKey, model, system, user: input })
+				: yield* requestOpenAIChatEffect({
+						apiKey,
+						model,
+						system,
+						user: input,
+						endpoint:
+							provider === "openrouter"
+								? "https://openrouter.ai/api/v1/chat/completions"
+								: undefined,
+					});
+		if (!response.ok) {
+			return yield* Effect.fail(
+				new Error(`Reply selection request failed: ${response.status}`),
+			);
+		}
+		const payload = yield* tryPromise(() => response.json()).pipe(
+			Effect.mapError(toError),
+		);
+		const parsed =
+			provider === "ollama"
+				? yield* trySync(() =>
+						parseOllamaChatJson<unknown>(
+							payload as { message?: { content?: string } },
+						),
+					)
+				: yield* trySync(() =>
+						parseChatJson<unknown>(
+							payload as {
+								choices?: Array<{ message?: { content?: string } }>;
+							},
+						),
+					);
+		const candidateIds = new Set(
+			input.candidates.map((candidate) => candidate.id),
+		);
+		const selectionValues = Array.isArray(parsed)
+			? parsed
+			: parsed &&
+				  typeof parsed === "object" &&
+				  Array.isArray((parsed as { selections?: unknown }).selections)
+				? (parsed as { selections: unknown[] }).selections
+				: [];
+		const selections: OpenAIReplySelection[] = [];
+		for (const value of selectionValues) {
+			if (!value || typeof value !== "object") continue;
+			const record = value as Record<string, unknown>;
+			const replyTweetId = String(record.replyTweetId ?? "").trim();
+			const selectionReason = String(record.selectionReason ?? "").trim();
+			if (
+				!replyTweetId ||
+				!selectionReason ||
+				!candidateIds.has(replyTweetId) ||
+				selections.some((selection) => selection.replyTweetId === replyTweetId)
+			) {
+				continue;
+			}
+			selections.push({ replyTweetId, selectionReason });
+			if (selections.length === 5) break;
+		}
+		return { selections, model };
+	});
+}
+
+export function selectHighSignalBookmarkReplies(
+	input: OpenAIReplySelectionInput,
+	options: OpenAITweetMetadataOptions,
+): Promise<OpenAIReplySelectionResult> {
+	return runEffectPromise(
+		selectHighSignalBookmarkRepliesEffect(input, options),
+	);
 }
 
 export function generateTweetTextMetadataEffect(

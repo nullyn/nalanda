@@ -80,6 +80,29 @@ describe("database init", () => {
 				"entities_json",
 				"media_json",
 				"quoted_tweet_id",
+				"conversation_id",
+			]),
+		);
+
+		const replySelectionColumns = db
+			.prepare("pragma table_info(bookmark_reply_selections)")
+			.all() as Array<{ name: string }>;
+		expect(replySelectionColumns.map((column) => column.name)).toEqual(
+			expect.arrayContaining([
+				"source_tweet_id",
+				"reply_tweet_id",
+				"selection_reason",
+				"selector",
+				"selected_at",
+			]),
+		);
+
+		const replySelectionIndex = db
+			.prepare("pragma index_info(idx_bookmark_reply_selections_source)")
+			.all() as Array<{ name: string }>;
+		expect(replySelectionIndex).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: "source_tweet_id" }),
 			]),
 		);
 

@@ -6,6 +6,7 @@ import {
 	generateTweetTextMetadata,
 	scoreInboxItemWithOpenAI,
 	scoreInboxItemWithOpenAIEffect,
+	selectHighSignalBookmarkReplies,
 } from "./openai";
 
 beforeEach(() => {
@@ -313,5 +314,59 @@ describe("tweet metadata generation", () => {
 			"https://openrouter.ai/api/v1/chat/completions",
 			expect.any(Object),
 		);
+	});
+});
+
+describe("bookmark reply selection", () => {
+	it("accepts OpenRouter's top-level selection array", async () => {
+		process.env.BIRDCLAW_AI_PROVIDER = "openrouter";
+		process.env.OPENROUTER_API_KEY = "openrouter-key";
+		process.env.BIRDCLAW_OPENAI_MODEL = "qwen/test";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						choices: [
+							{
+								message: {
+									content: JSON.stringify([
+										{
+											replyTweetId: "reply_1",
+											selectionReason: "Concrete setup instructions.",
+										},
+									]),
+								},
+							},
+						],
+					}),
+				),
+			),
+		);
+
+		await expect(
+			selectHighSignalBookmarkReplies(
+				{
+					source: { id: "source_1", text: "A new AI tool" },
+					candidates: [
+						{
+							id: "reply_1",
+							text: "Install it with this command.",
+							authorHandle: "author",
+							likeCount: 4,
+						},
+					],
+				},
+				{ provider: "openrouter", model: "qwen/test" },
+			),
+		).resolves.toEqual({
+			model: "qwen/test",
+			selections: [
+				{
+					replyTweetId: "reply_1",
+					selectionReason: "Concrete setup instructions.",
+				},
+			],
+		});
 	});
 });

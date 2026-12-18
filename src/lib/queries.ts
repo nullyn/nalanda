@@ -17,6 +17,7 @@ import type {
 	QueryResponse,
 	ReplyFilter,
 	ResourceKind,
+	SelectedReply,
 	TimelineQualityFilter,
 	TimelineItem,
 	TimelineQuery,
@@ -236,6 +237,122 @@ function attachTimelineMetadata(
 			),
 		};
 	});
+}
+
+function loadSelectedRepliesBySource(
+	db: Database,
+	sourceTweetIds: string[],
+	urlExpansionCache: UrlExpansionCache,
+	profileByHandleCache: ProfileByHandleCache,
+) {
+	const uniqueSourceIds = Array.from(
+		new Set(sourceTweetIds.filter((id) => id.length > 0)),
+	);
+	const repliesBySource = new Map<string, SelectedReply[]>();
+	if (uniqueSourceIds.length === 0) {
+		return repliesBySource;
+	}
+
+	const rows = db
+		.prepare(
+			`
+      select
+        selection.source_tweet_id,
+        selection.selection_reason,
+        reply.id,
+        reply.text,
+        reply.text_en,
+        reply.lang,
+        reply.created_at,
+        reply.reply_to_id,
+        reply.is_replied,
+        reply.like_count,
+        reply.media_count,
+        reply.bookmarked,
+        reply.liked,
+        reply.entities_json,
+        reply.media_json,
+        profile.id as profile_id,
+        profile.handle,
+        profile.display_name,
+        profile.bio,
+        profile.followers_count,
+        profile.following_count,
+        profile.avatar_hue,
+        profile.avatar_url,
+        profile.created_at as profile_created_at
+      from bookmark_reply_selections selection
+      join tweets reply on reply.id = selection.reply_tweet_id
+      join profiles profile on profile.id = reply.author_profile_id
+      where selection.source_tweet_id in (${uniqueSourceIds.map(() => "?").join(", ")})
+      order by selection.source_tweet_id asc, selection.selected_at asc, reply.id asc
+      `,
+		)
+		.all(...uniqueSourceIds) as Array<Record<string, unknown>>;
+
+	for (const row of rows) {
+		const author = toProfile({
+			id: row.profile_id,
+			handle: row.handle,
+			display_name: row.display_name,
+			bio: row.bio,
+			followers_count: row.followers_count,
+			following_count: row.following_count,
+			avatar_hue: row.avatar_hue,
+			avatar_url: row.avatar_url,
+			created_at: row.profile_created_at,
+		});
+		const profiles = { [author.id]: author };
+		const resolveProfileByHandle = (handle: string) =>
+			getProfileByHandle(db, profileByHandleCache, handle, profiles);
+		const reply: SelectedReply = {
+			id: String(row.id),
+			text: String(row.text),
+			textEn: typeof row.text_en === "string" ? row.text_en : null,
+			lang: typeof row.lang === "string" ? row.lang : null,
+			createdAt: String(row.created_at),
+			replyToId: typeof row.reply_to_id === "string" ? row.reply_to_id : null,
+			isReplied: Boolean(row.is_replied),
+			likeCount: Number(row.like_count),
+			mediaCount: Number(row.media_count),
+			bookmarked: Boolean(row.bookmarked),
+			liked: Boolean(row.liked),
+			author,
+			entities: enrichTimelineEntities(
+				db,
+				urlExpansionCache,
+				String(row.text),
+				parseJsonField<TweetEntities>(row.entities_json, {}),
+				profiles,
+				resolveProfileByHandle,
+			),
+			media: parseJsonField<TweetMediaItem[]>(row.media_json, []),
+			selectionReason: String(row.selection_reason),
+		};
+		const sourceTweetId = String(row.source_tweet_id);
+		repliesBySource.set(sourceTweetId, [
+			...(repliesBySource.get(sourceTweetId) ?? []),
+			reply,
+		]);
+	}
+
+	return repliesBySource;
+}
+
+function attachTimelineSelectedReplies(
+	items: TimelineItem[],
+	repliesBySource: Map<string, SelectedReply[]>,
+) {
+	const withSelectedReplies = (tweet: EmbeddedTweet | null | undefined) =>
+		tweet
+			? { ...tweet, selectedReplies: repliesBySource.get(tweet.id) ?? [] }
+			: tweet;
+	return items.map((item) => ({
+		...item,
+		selectedReplies: repliesBySource.get(item.id) ?? [],
+		quotedTweet: withSelectedReplies(item.quotedTweet),
+		retweetedTweet: withSelectedReplies(item.retweetedTweet),
+	}));
 }
 
 function normalizeProfileHandle(handle: string) {
@@ -877,6 +994,7 @@ export function listTimelineItems({
 	qualityFilter = "all",
 	lowQualityThreshold,
 	includeQualityReason = false,
+	authorHandle,
 	likedOnly = false,
 	bookmarkedOnly = false,
 	limit = 18,
@@ -1025,6 +1143,11 @@ export function listTimelineItems({
 	if (account && account !== "all") {
 		where += " and e.account_id = ?";
 		params.push(account);
+	}
+
+	if (authorHandle?.trim()) {
+		where += " and p.handle = ?";
+		params.push(authorHandle.trim());
 	}
 
 	if (shouldDedupeAcrossAccounts) {
@@ -1315,7 +1438,27 @@ export function listTimelineItems({
 		...(item.quotedTweet ? [item.quotedTweet.id] : []),
 		...(item.retweetedTweet ? [item.retweetedTweet.id] : []),
 	]);
-	return attachTimelineMetadata(items, loadTweetMetadataMap(db, metadataIds));
+	const itemsWithMetadata = attachTimelineMetadata(
+		items,
+		loadTweetMetadataMap(db, metadataIds),
+	);
+	if (!effectiveBookmarkedOnly) {
+		return itemsWithMetadata;
+	}
+	const selectedReplySourceIds = itemsWithMetadata.flatMap((item) => [
+		item.id,
+		...(item.quotedTweet ? [item.quotedTweet.id] : []),
+		...(item.retweetedTweet ? [item.retweetedTweet.id] : []),
+	]);
+	return attachTimelineSelectedReplies(
+		itemsWithMetadata,
+		loadSelectedRepliesBySource(
+			db,
+			selectedReplySourceIds,
+			urlExpansionCache,
+			profileByHandleCache,
+		),
+	);
 }
 
 function conversationTweetSelect(accountId?: string) {

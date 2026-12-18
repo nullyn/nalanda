@@ -167,6 +167,7 @@ describe("live timeline collection sync", () => {
 					author_id: "42",
 					text: "xurl liked item",
 					created_at: "2026-04-26T13:43:34.000Z",
+					conversation_id: "conversation_1",
 					public_metrics: { like_count: 12 },
 					referenced_tweets: [
 						{ type: "replied_to", id: "root_1" },
@@ -204,13 +205,14 @@ describe("live timeline collection sync", () => {
 		expect(
 			getNativeDb()
 				.prepare(
-					"select is_replied, reply_to_id, quoted_tweet_id from tweets where id = ?",
+					"select is_replied, reply_to_id, quoted_tweet_id, conversation_id from tweets where id = ?",
 				)
 				.get("liked_1"),
 		).toMatchObject({
 			is_replied: 1,
 			reply_to_id: "root_1",
 			quoted_tweet_id: "quote_1",
+			conversation_id: "conversation_1",
 		});
 	});
 
@@ -1247,6 +1249,56 @@ describe("live timeline collection sync", () => {
 			"xurl",
 		);
 		expect(parent).toMatchObject({ kind: "reference" });
+	});
+
+	it("continues Bird parent backfill when one referenced post is unavailable", async () => {
+		setupTempHome();
+		insertExistingBookmark({
+			bookmarkId: "missing_parent_bookmark",
+			parentId: "missing_parent",
+			referenceType: "quoted",
+			quotedColumn: "missing_parent",
+		});
+		insertExistingBookmark({
+			bookmarkId: "available_parent_bookmark",
+			parentId: "available_parent",
+			referenceType: "quoted",
+			quotedColumn: "available_parent",
+		});
+		mocks.lookupTweetsByIds.mockImplementation((ids: string[]) => {
+			if (ids.length > 1 || ids[0] === "missing_parent") {
+				return Promise.reject(new Error("Tweet not found"));
+			}
+			return Promise.resolve({
+				data: [
+					{
+						id: "available_parent",
+						author_id: "77",
+						text: "still available",
+						created_at: "2026-02-01T00:00:00.000Z",
+					},
+				],
+				includes: { users: [{ id: "77", username: "guru", name: "Guru" }] },
+			});
+		});
+		const { backfillBookmarkReferenceParents } =
+			await import("./timeline-collections-live");
+
+		const result = await backfillBookmarkReferenceParents({
+			mode: "bird",
+			batchSize: 2,
+		});
+
+		expect(result).toMatchObject({
+			fetched: 1,
+			persisted: 1,
+			unavailableParentIds: ["missing_parent"],
+		});
+		expect(
+			getNativeDb()
+				.prepare("select kind from tweets where id = ?")
+				.get("available_parent"),
+		).toMatchObject({ kind: "reference" });
 	});
 
 	it("is idempotent and skips parents that already exist", async () => {

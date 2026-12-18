@@ -1,4 +1,5 @@
 import NativeSqliteDatabase, { type Database } from "./sqlite";
+import { existsSync } from "node:fs";
 import { Kysely, SqliteDialect } from "kysely";
 import { ensureBirdclawDirs, getBirdclawPaths } from "./config";
 import { seedDemoData } from "./seed";
@@ -104,6 +105,7 @@ export interface TweetsTable {
 	entities_json: string;
 	media_json: string;
 	quoted_tweet_id: string | null;
+	conversation_id: string | null;
 }
 
 export interface TweetCollectionsTable {
@@ -124,6 +126,14 @@ export interface TweetMetadataTable {
 	urls_json: string;
 	model: string | null;
 	generated_at: string | null;
+}
+
+export interface BookmarkReplySelectionsTable {
+	source_tweet_id: string;
+	reply_tweet_id: string;
+	selection_reason: string;
+	selector: string;
+	selected_at: string;
 }
 
 export interface TweetAccountEdgesTable {
@@ -311,6 +321,7 @@ export interface BirdclawDatabase {
 	tweets: TweetsTable;
 	tweet_collections: TweetCollectionsTable;
 	tweet_metadata: TweetMetadataTable;
+	bookmark_reply_selections: BookmarkReplySelectionsTable;
 	tweet_account_edges: TweetAccountEdgesTable;
 	dm_conversations: DmConversationsTable;
 	dm_messages: DmMessagesTable;
@@ -444,7 +455,8 @@ const BASE_SCHEMA_SQL = `
     liked integer not null default 0,
     entities_json text not null default '{}',
     media_json text not null default '[]',
-    quoted_tweet_id text
+    quoted_tweet_id text,
+    conversation_id text
   );
 
   create table if not exists tweet_collections (
@@ -650,6 +662,8 @@ const INDEX_SQL = `
   create index if not exists idx_tweets_created on tweets(created_at desc);
   create index if not exists idx_tweets_account_created on tweets(account_id, created_at desc);
   create index if not exists idx_tweets_quoted on tweets(quoted_tweet_id);
+  create index if not exists idx_tweets_conversation on tweets(conversation_id, created_at desc);
+  create index if not exists idx_bookmark_reply_selections_source on bookmark_reply_selections(source_tweet_id, selected_at desc, reply_tweet_id);
   create index if not exists idx_tweet_collections_kind_account on tweet_collections(kind, account_id, collected_at desc, tweet_id);
   create index if not exists idx_tweet_collections_tweet on tweet_collections(tweet_id);
   create index if not exists idx_tweet_account_edges_kind_account on tweet_account_edges(kind, account_id, last_seen_at desc, tweet_id);
@@ -708,6 +722,9 @@ function ensureTweetMetadataColumns(db: Database) {
 	}
 	if (!columnNames.has("quoted_tweet_id")) {
 		db.exec("alter table tweets add column quoted_tweet_id text");
+	}
+	if (!columnNames.has("conversation_id")) {
+		db.exec("alter table tweets add column conversation_id text");
 	}
 }
 
@@ -798,6 +815,19 @@ function ensureTweetMetadataTable(db: Database) {
       urls_json text not null default '[]',
       model text,
       generated_at text
+    );
+  `);
+}
+
+function ensureBookmarkReplySelectionsTable(db: Database) {
+	db.exec(`
+    create table if not exists bookmark_reply_selections (
+      source_tweet_id text not null,
+      reply_tweet_id text not null,
+      selection_reason text not null,
+      selector text not null,
+      selected_at text not null,
+      primary key (source_tweet_id, reply_tweet_id)
     );
   `);
 }
@@ -1056,6 +1086,7 @@ function initDatabase(options: InitDatabaseOptions = {}) {
 		ensureProfileAvatarColumns(nativeDb);
 		ensureTweetCollectionsTable(nativeDb);
 		ensureTweetMetadataTable(nativeDb);
+		ensureBookmarkReplySelectionsTable(nativeDb);
 		ensureTweetAccountEdgesTable(nativeDb);
 		ensureProfileAffiliationsTable(nativeDb);
 		ensureProfileSnapshotsTable(nativeDb);
@@ -1086,6 +1117,17 @@ function initDatabase(options: InitDatabaseOptions = {}) {
 export function getNativeDb(options: InitDatabaseOptions = {}) {
 	initDatabase(options);
 	return nativeDb as Database;
+}
+
+/** Opens an existing database without directory creation, schema work, or backfills. Caller closes it. */
+export function openReadOnlyNativeDb(): Database {
+	const { dbPath } = getBirdclawPaths();
+	if (!existsSync(dbPath)) {
+		throw new Error(
+			"Birdclaw database is unavailable for read-only preview; initialize it first",
+		);
+	}
+	return new NativeSqliteDatabase(dbPath, { readonly: true });
 }
 
 export function getDb() {

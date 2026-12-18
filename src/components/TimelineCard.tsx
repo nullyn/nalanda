@@ -405,6 +405,43 @@ export function TimelineCard({
 						))}
 					</>
 				)}
+				{item.metadata ? (
+					<div className="mt-2 space-y-1.5">
+						{item.metadata.keywords.length > 0 ? (
+							<div className="flex flex-wrap gap-1.5">
+								{item.metadata.keywords.map((kw) => (
+									<span
+										key={kw}
+										className="inline-flex items-center rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+									>
+										{kw}
+									</span>
+								))}
+							</div>
+						) : null}
+						{item.metadata.summary ? (
+							<p className="text-[12px] leading-snug text-[var(--ink-soft)]">
+								{item.metadata.summary}
+							</p>
+						) : null}
+						{item.metadata.urls.length > 0 ? (
+							<div className="flex flex-col gap-0.5">
+								{item.metadata.urls.map((url) => (
+									<a
+										key={url}
+										href={url}
+										target="_blank"
+										rel="noreferrer"
+										className="truncate text-[11px] text-[var(--accent)] hover:underline"
+										onClick={(e) => e.stopPropagation()}
+									>
+										{url}
+									</a>
+								))}
+							</div>
+						) : null}
+					</div>
+				) : null}
 				<footer className={feedRowActionsClass}>
 					<div className="flex items-center gap-3 text-[13px] text-[var(--ink-soft)]">
 						<button

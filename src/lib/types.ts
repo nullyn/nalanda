@@ -145,6 +145,11 @@ export interface EmbeddedTweet {
 	entities: TweetEntities;
 	media: TweetMediaItem[];
 	metadata?: TweetMetadata;
+	selectedReplies?: SelectedReply[];
+}
+
+export interface SelectedReply extends EmbeddedTweet {
+	selectionReason: string;
 }
 
 export interface TweetConversationResponse {
@@ -191,6 +196,7 @@ export interface TimelineItem {
 	entities: TweetEntities;
 	media: TweetMediaItem[];
 	metadata?: TweetMetadata;
+	selectedReplies?: SelectedReply[];
 	replyToTweet?: EmbeddedTweet | null;
 	quotedTweet?: EmbeddedTweet | null;
 	retweetedTweet?: EmbeddedTweet | null;
@@ -383,6 +389,7 @@ export interface TimelineQuery {
 	qualityFilter?: TimelineQualityFilter;
 	lowQualityThreshold?: number;
 	includeQualityReason?: boolean;
+	authorHandle?: string;
 	likedOnly?: boolean;
 	bookmarkedOnly?: boolean;
 	limit?: number;

@@ -48,6 +48,22 @@ function trySync<T>(try_: () => T) {
 	});
 }
 
+function formatProgress(
+	current: number,
+	total: number,
+	status: string,
+	tweetId: string,
+	message: string,
+) {
+	const prefix = `[${current}/${total}]`;
+	const id = tweetId.length > 12 ? tweetId.slice(0, 12) + "…" : tweetId;
+	return `${prefix} ${status.padEnd(9)} ${id} — ${message}`;
+}
+
+function writeProgress(line: string, final = false) {
+	process.stderr.write(line + (final ? "\n" : "\r"));
+}
+
 function parseMediaJson(value: string) {
 	try {
 		const parsed = JSON.parse(value) as unknown;
@@ -214,11 +230,26 @@ function translateCandidateIfNeededEffect(
 	});
 }
 
+const PROGRESS_SHORT_MSG = "metadata…";
+const PROGRESS_SKIPPED_MSG = "skipped (fresh)";
+const PROGRESS_FAILED_MSG = "failed";
+
 function processCandidateEffect(
 	candidate: MetadataCandidate,
 	options: GenerateBookmarkMetadataOptions,
+	progress: { index: number; total: number },
 ) {
 	return Effect.gen(function* () {
+		writeProgress(
+			formatProgress(
+				progress.index,
+				progress.total,
+				"PROCESSING",
+				candidate.id,
+				PROGRESS_SHORT_MSG,
+			),
+		);
+
 		const modelOptions = {
 			...(options.model ? { model: options.model } : {}),
 			...(options.provider ? { provider: options.provider } : {}),
@@ -226,6 +257,16 @@ function processCandidateEffect(
 		yield* translateCandidateIfNeededEffect(candidate, options, modelOptions);
 
 		if (!options.refresh && (yield* trySync(() => hasMetadata(candidate.id)))) {
+			writeProgress(
+				formatProgress(
+					progress.index,
+					progress.total,
+					"SKIPPED",
+					candidate.id,
+					PROGRESS_SKIPPED_MSG,
+				),
+				true,
+			);
 			return "skipped" as const;
 		}
 
@@ -269,6 +310,19 @@ function processCandidateEffect(
 			}),
 		);
 
+		const urlCount = urls.length;
+		const msg =
+			urlCount > 0 ? `${urlCount} URL${urlCount > 1 ? "s" : ""}` : "done";
+		writeProgress(
+			formatProgress(
+				progress.index,
+				progress.total,
+				"GENERATED",
+				candidate.id,
+				msg,
+			),
+			true,
+		);
 		return "generated" as const;
 	});
 }
@@ -288,13 +342,30 @@ export function generateBookmarkMetadataEffect(
 			failed: 0,
 		};
 
-		for (const candidate of candidates) {
+		const total = candidates.length;
+		if (total > 0) {
+			writeProgress(`Processing ${total} tweet(s) for metadata generation…\n`);
+		}
+
+		for (let i = 0; i < total; i++) {
+			const candidate = candidates[i];
+			const progress = { index: i + 1, total };
 			const result = yield* Effect.either(
-				processCandidateEffect(candidate, options),
+				processCandidateEffect(candidate, options, progress),
 			);
 			if (Either.isLeft(result)) {
 				summary.failed += 1;
 				summary.errors ??= [];
+				writeProgress(
+					formatProgress(
+						progress.index,
+						progress.total,
+						"FAILED",
+						candidate.id,
+						PROGRESS_FAILED_MSG,
+					),
+					true,
+				);
 				summary.errors.push({
 					tweetId: candidate.id,
 					message: toError(result.left).message,
@@ -302,6 +373,10 @@ export function generateBookmarkMetadataEffect(
 			} else {
 				summary[result.right] += 1;
 			}
+		}
+
+		if (total > 0) {
+			writeProgress("\n");
 		}
 
 		return summary;
