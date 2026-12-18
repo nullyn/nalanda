@@ -12,7 +12,7 @@ all three sources return results with no pending imports or embeddings. Consult
 remains intact. Cloud Chromium previously synced X and Instagram to that archive;
 Worker-based X hydration is deferred after the account's free browser allowance
 was consumed during testing. **Instagram is refreshed
-only from the owner's own Chrome on their Mac** (see below): running it from the
+only from Chrome on the owner's Mac** (see below): running it from the
 cloud triggered account security alerts, so the Worker holds no Instagram session.
 Captured Instagram content remains searchable.
 
@@ -79,18 +79,34 @@ job's completion describes fetching; follow `result.importJob` and library pendi
 counts to check ingestion and indexing. This keeps a twenty-post X page within
 D1's free per-invocation query budget.
 
-**X is refreshed from the owner's own Chrome too.** Since 16 December 2026 X
-has refused the Worker's automated browser (`ERR_HTTP_RESPONSE_CODE_FAILURE`),
-so the daily cloud X job fails. With Chrome signed in to X and the same Apple
-Events setting, run from the `cloud` directory:
+**X and Instagram are refreshed on the owner's Mac**, by the installed Chrome
+running with no window on a profile of its own (`scripts/local-browser.ts`).
+Sign in to that profile once, in a normal Chrome window, then quit that window's
+Chrome with Cmd-Q:
 
 ```bash
-NALANDA_MCP_URL=https://nalanda.<your-workers-subdomain>.workers.dev/mcp \
-NALANDA_MCP_TOKEN_FILE=/absolute/path/to/private-token \
-  pnpm exec tsx scripts/x-local.ts <handle>
+open -na "Google Chrome" --args \
+  --user-data-dir="$HOME/.local/share/nalanda/browser" https://x.com/login
 ```
 
-It reads pages until one is fully stored already, then imports the new posts.
+The scripts run from the `cloud` directory:
+
+```bash
+export NALANDA_MCP_URL=https://nalanda.<your-workers-subdomain>.workers.dev/mcp
+export NALANDA_MCP_TOKEN_FILE=/absolute/path/to/private-token
+pnpm exec tsx scripts/x-local.ts <handle>
+pnpm exec tsx scripts/instagram-local.ts <account> <collection-url>
+```
+
+Each stops on a login or challenge page and imports only posts Nalanda does not
+have yet. For a daily run, point a launchd agent at `scripts/local-daily.sh
+<handle> <account> <collection-url>` with those two variables,
+`NALANDA_STATE_DIR` and a `PATH` that has `node`. A source that hits a login
+problem is paused until you delete its `x-stopped` or `instagram-stopped` file
+in that directory.
+
+X has refused the Worker's automated browser since 16 December 2026
+(`ERR_HTTP_RESPONSE_CODE_FAILURE`), so the daily cloud X job fails.
 
 The Worker's X adapter, currently blocked, captures the authenticated web
 Bookmarks responses through Playwright.
@@ -106,24 +122,7 @@ there is no guarantee of complete collection pagination or discovery.
 
 **Instagram runs locally only.** Do not set `INSTAGRAM_SESSION_COOKIES` and do not
 call `nalanda_sync` for Instagram: a cloud or copied-cookie login can get the
-account locked. To refresh, open Chrome on the owner's Mac, signed in to
-Instagram, with View > Developer > Allow JavaScript from Apple Events on, then
-run from the `cloud` directory:
-
-```bash
-NALANDA_MCP_URL=https://nalanda.<your-workers-subdomain>.workers.dev/mcp \
-NALANDA_MCP_TOKEN_FILE=/absolute/path/to/private-token \
-  pnpm exec tsx scripts/instagram-local.ts <account> <collection-url>
-```
-
-It works in a separate Chrome window behind your own, stops on a login or
-challenge page, and imports only posts Nalanda does not have yet.
-
-For a daily run, point a launchd agent at `scripts/instagram-daily.sh
-<account> <collection-url>` with those two variables, `NALANDA_STATE_DIR` and a
-`PATH` that has `node`. It skips the day if Chrome is closed, and pauses itself
-after a login problem until you delete `instagram-stopped` in that directory. The Worker's
-Instagram adapter is still in the code but unused.
+account locked. The Worker's Instagram adapter is still in the code but unused.
 
 GitHub's cloud adapter reads public stars and READMEs via GitHub's
 free API; private repository refresh is not supported without separately scoped

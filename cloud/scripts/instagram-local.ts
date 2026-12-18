@@ -1,18 +1,18 @@
-// Refresh the Instagram collection from the owner's own Chrome, on this Mac.
+// Refresh the Instagram collection on this Mac, in Chrome with no window
+// (local-browser.ts).
 // Never run Instagram from the cloud or with copied cookies: it gets the account locked.
 //
 //   NALANDA_MCP_URL=... NALANDA_MCP_TOKEN_FILE=... \
 //     pnpm exec tsx scripts/instagram-local.ts <account> <collectionUrl>
 //
-// Needs Chrome open and signed in as <account>, with
-// View > Developer > Allow JavaScript from Apple Events turned on.
-import { execFileSync } from "node:child_process";
+// Needs the local-browser.ts profile signed in to Instagram as <account>.
 import { readFileSync } from "node:fs";
 import {
 	Client,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import ts from "typescript";
+import { openBrowser } from "./local-browser";
 
 const [account, collectionUrl] = process.argv.slice(2);
 const endpoint = process.env.NALANDA_MCP_URL;
@@ -48,8 +48,6 @@ const postDom = ts
 	.outputText.replace(/^export /gm, "");
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const osa = (script: string) =>
-	execFileSync("osascript", ["-e", script], { encoding: "utf8" }).trim();
 
 const client = new Client({ name: "nalanda-instagram-local", version: "1" });
 await client.connect(
@@ -64,41 +62,12 @@ async function call(name: string, args: Record<string, unknown>) {
 	return JSON.parse(block?.text ?? "null");
 }
 
-// A separate window behind the owner's own, so their work is not interrupted.
-const windowId = osa(`tell application "Google Chrome"
-  set previous to id of front window
-  set added to make new window
-  set index of window id previous to 1
-  return id of added as text
-end tell`);
-const tabId = osa(
-	`tell application "Google Chrome" to return id of active tab of window id ${windowId} as text`,
-);
-const inTab = (body: string) => `tell application "Google Chrome"
-  repeat with w in windows
-    repeat with t in tabs of w
-      if (id of t as text) is "${tabId}" then
-        ${body}
-      end if
-    end repeat
-  end repeat
-end tell`;
-// One base64 line, so AppleScript escaping cannot mangle the code.
-const run = (code: string) =>
-	osa(
-		inTab(
-			`return execute t javascript "eval(atob('${Buffer.from(code).toString("base64")}'))"`,
-		),
-	);
+const { context, page } = await openBrowser();
 
 async function open(url: string) {
-	// Navigate from inside the page: AppleScript "set URL" steals the foreground.
-	run(`location.assign(${JSON.stringify(url)}); 1`);
-	await sleep(1500);
-	for (let i = 0; i < 30 && osa(inTab("return loading of t")) === "true"; i++)
-		await sleep(500);
-	await sleep(3000);
-	const path = run("location.pathname");
+	await page.goto(url, { waitUntil: "domcontentloaded" });
+	await sleep(5000);
+	const path = new URL(page.url()).pathname;
 	if (/\/(accounts\/login|challenge|checkpoint)/.test(path))
 		throw new Error(`Instagram asked for login or a challenge at ${path}`);
 }
@@ -113,10 +82,10 @@ const postLinks = `[...document.querySelectorAll('a[href*="/p/"],a[href*="/reel/
 
 try {
 	await open(collectionUrl);
-	const signedIn = run(
-		`String([...document.querySelectorAll('a[href="/${account}/" i]')].some(a => !a.closest('main')))`,
+	const signedIn = await page.evaluate(
+		`[...document.querySelectorAll('a[href="/${account}/" i]')].some(a => !a.closest('main'))`,
 	);
-	if (signedIn !== "true")
+	if (!signedIn)
 		throw new Error("Chrome is not signed in as the expected account");
 
 	// Instagram drops off-screen posts from the page, so collect while scrolling.
@@ -124,8 +93,8 @@ try {
 	let stable = 0;
 	for (let pass = 0; pass < 60 && stable < 5; pass++) {
 		const before = found.size;
-		const hrefs: string[] = JSON.parse(
-			run(`JSON.stringify(${postLinks}.map(a => a.getAttribute('href')))`),
+		const hrefs = await page.evaluate<string[]>(
+			`${postLinks}.map(a => a.getAttribute('href'))`,
 		);
 		for (const href of hrefs) {
 			const match = shortcode(href);
@@ -136,7 +105,9 @@ try {
 				);
 		}
 		stable = found.size === before ? stable + 1 : 0;
-		run(`${postLinks}.at(-1)?.scrollIntoView({ block: 'end' }); 1`);
+		await page.evaluate(
+			`${postLinks}.at(-1)?.scrollIntoView({ block: 'end' })`,
+		);
 		await sleep(2000);
 	}
 
@@ -159,14 +130,21 @@ try {
 	for (const [externalId, url] of fresh) {
 		// The /p/ address shows reels in the post layout, which has the caption.
 		await open(`https://www.instagram.com/p/${externalId}/`);
-		const { metadata, author, extracted } = JSON.parse(
-			run(`(() => {
+		const { metadata, author, extracted } = await page.evaluate<{
+			metadata: string;
+			author: string;
+			extracted: {
+				caption?: string;
+				comments: string[];
+				links: string[];
+				publishedAt?: string;
+			};
+		}>(`(() => {
 				const metadata = document.querySelector('meta[property="og:description"]')?.getAttribute('content') ?? '';
 				const author = [...document.querySelectorAll('main a[href^="/"]')].map(a => a.getAttribute('href')?.split('/').filter(Boolean)).find(p => p?.length === 1 && !['explore','accounts','reels'].includes(p[0]))?.[0] ?? '';
 				${postDom}
-				return JSON.stringify({ metadata, author, extracted: readStandalonePostDom({ author, origin: 'https://www.instagram.com' }) });
-			})()`),
-		);
+				return { metadata, author, extracted: readStandalonePostDom({ author, origin: 'https://www.instagram.com' }) };
+			})()`);
 		const caption: string =
 			extracted.caption ||
 			metadata.match(/:\s*["“]([\s\S]*)[”"]\s*$/u)?.[1] ||
@@ -222,7 +200,7 @@ try {
 	);
 } finally {
 	try {
-		osa(`tell application "Google Chrome" to close window id ${windowId}`);
+		await context.close();
 	} finally {
 		await client.close();
 	}

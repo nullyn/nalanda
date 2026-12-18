@@ -162,7 +162,7 @@ Unsave/unstar never deletes captured archive content.
 Browser quotas are shared with other activity in the Cloudflare account. A new
 Chrome login can renew cookies but does not prove that a cloud browser will be
 accepted by Instagram or X. On security alerts, stop affected-source automation
-and involve the owner. **X and Instagram run from the owner's own Chrome on their Mac**, with
+and involve the owner. **X and Instagram run in Chrome on the owner's Mac**, with no window, using
 `cloud/scripts/x-local.ts` and `cloud/scripts/instagram-local.ts` (see
 `cloud/README.md`). X refuses the cloud browser, so do not sync it there. Do not call
 `nalanda_sync` for Instagram or upload its cookies: cloud logins got the account
