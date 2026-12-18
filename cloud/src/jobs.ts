@@ -49,6 +49,20 @@ export function failureReason(error: unknown) {
 		return "source-session-missing";
 	return "provider-or-processing-error";
 }
+// The bucket above hides what broke; keep the message, minus anything secret.
+export function failureMessage(error: unknown) {
+	const text =
+		error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+	return text
+		.replace(/\s+/g, " ")
+		.replace(
+			/(auth_token|ct0|sessionid|csrftoken|cookie|authorization|bearer)\b.*/i,
+			"$1 [redacted]",
+		)
+		.replace(/\?\S+/g, "?[redacted]")
+		.replace(/[A-Za-z0-9_%+=-]{32,}/g, "[redacted]")
+		.slice(0, 300);
+}
 export async function startJob(
 	env: Env,
 	source: JobSource,
@@ -392,6 +406,7 @@ export async function processMessage(
 			{
 				...result,
 				failureReason: failureReason(error),
+				failureMessage: failureMessage(error),
 				...(error instanceof GithubRequestError ||
 				error instanceof InstagramCaptureError
 					? { failureDetail: error.diagnostic() }

@@ -264,7 +264,9 @@ test("failed index steps keep pending data and make the job retryable", async ()
 	let retried = false;
 	const original = env.VECTORS.upsert;
 	env.VECTORS.upsert = async () => {
-		throw new Error("simulated quota failure");
+		throw new Error(
+			"simulated quota failure at https://x.test/?q=hidden-query Cookie: auth_token=hidden-cookie",
+		);
 	};
 	try {
 		await processMessage(env, {
@@ -276,7 +278,11 @@ test("failed index steps keep pending data and make the job retryable", async ()
 			},
 		} as unknown as Message<{ jobId: string }>);
 		assert.equal(retried, true);
-		assert.equal((await jobStatus(env, job.id))?.status, "queued");
+		const status = await jobStatus(env, job.id);
+		assert.equal(status?.status, "queued");
+		const stored = JSON.stringify(status);
+		assert.match(stored, /simulated quota failure at/);
+		assert.doesNotMatch(stored, /hidden-query|hidden-cookie/);
 		assert.ok(
 			(await env.DB.prepare(
 				"SELECT count(*) AS n FROM passages WHERE indexed_hash IS NULL",
