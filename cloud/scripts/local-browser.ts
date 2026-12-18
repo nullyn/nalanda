@@ -2,7 +2,8 @@
 // refreshes. Sign in to that profile once, in a normal window, then quit it:
 //
 //   open -na "Google Chrome" --args \
-//     --user-data-dir="$HOME/.local/share/nalanda/browser" https://x.com/login
+//     --user-data-dir="$HOME/.local/share/nalanda/browser" \
+//     --no-first-run --no-default-browser-check https://x.com/login
 //
 // NALANDA_BROWSER_DIR moves the profile.
 import { execFileSync } from "node:child_process";

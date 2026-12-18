@@ -86,7 +86,8 @@ Chrome with Cmd-Q:
 
 ```bash
 open -na "Google Chrome" --args \
-  --user-data-dir="$HOME/.local/share/nalanda/browser" https://x.com/login
+  --user-data-dir="$HOME/.local/share/nalanda/browser" \
+  --no-first-run --no-default-browser-check https://x.com/login
 ```
 
 The scripts run from the `cloud` directory:
